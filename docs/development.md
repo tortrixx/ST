@@ -1,0 +1,111 @@
+# 本地开发
+
+## 环境
+
+- **Node 22**（`.nvmrc` 为 `22`；`package.json` 的 `engines.node >= 20`）与 npm；本地开发/测试不需要 Cloudflare 账号，只有部署到线上才需要。
+- Wrangler 3 由 `devDependencies` 提供，统一用 `npx wrangler` / npm scripts；跑浏览器 E2E 需本机 Chrome（本地默认 `channel: 'chrome'`，CI 用 Playwright Chromium）。
+
+## 启动
+
+```bash
+# 1. 安装依赖
+npm install
+
+# 2. 初始化本地 D1（写入 .wrangler/state 下的本地 SQLite）
+npm run db:migrate:local
+
+# 3. 启动 Worker API + Cron（http://127.0.0.1:8787）
+npm run dev:worker
+
+# 4. 新开一个终端启动 Vite 前端（http://localhost:5173，/api 代理到 127.0.0.1:8787）
+npm run dev
+```
+
+打开 <http://localhost:5173>。首次访问会看到 **初始化工作区**：设置管理员用户名、密码（界面要求 ≥8 位）、时区、默认货币，创建后自动登录。之后所有 API 都要求会话 Cookie。
+
+> Vite 代理使用 `changeOrigin: false`，保留浏览器 `Host`，这样 Worker 的同源 CSRF 校验能看到 `Origin` 与请求 URL 一致。请用 `localhost:5173` 或 `127.0.0.1:5173` 之一访问，不要混用来源。
+
+## `.dev.vars` 与启动引导
+
+`.dev.vars` 只在 `wrangler dev`（含 `npm run dev:worker`）中生效，已在 `.gitignore` 中；模板见根目录 [`.dev.vars.example`](../.dev.vars.example)。
+
+```bash
+cp .dev.vars.example .dev.vars
+```
+
+- 不设置任何变量时，走首次访问的初始化表单。
+- 设置 `BOOTSTRAP_ADMIN_PASSWORD`（可选 `BOOTSTRAP_ADMIN_USERNAME`，默认 `admin`）后，在 setup 完成前首次调用 `/api/auth/session` 或任意需要登录的接口时会自动创建管理员，初始化表单被跳过，直接用这组账号登录。初始化完成后该变量不再生效，建议随后删除。
+- 生产环境同名变量用 `wrangler secret put` 配置，见 [deployment.md](deployment.md#secrets-与环境变量)。
+
+## D1 迁移与数据
+
+```bash
+npm run db:migrate:local       # 应用 migrations/ 到本地 D1
+npx wrangler d1 migrations list substracker-db --local
+npx wrangler d1 execute substracker-db --local --command "SELECT name, next_billing_date FROM subscriptions"
+npx wrangler d1 migrations apply substracker-db --remote   # 生产（需先配置 database_id）
+```
+
+- 当前只有一个迁移 `migrations/0001_init.sql`（8 张表）。新增结构变更时**追加** `0002_xxx.sql`，不要修改已应用的迁移。
+- 本地数据默认存在 `.wrangler/state/v3/d1`；`.wrangler/e2e` 是 E2E 专用隔离库，互不影响。
+- 重置本地数据：停止 `dev:worker`，删除 `.wrangler/state`（或指定 `--persist-to` 目录），再执行 `npm run db:migrate:local`。
+- 项目没有内置"示例数据"脚本；需要数据时可在界面创建，或从设置页导入 v4 备份 JSON（见 [guide.md](guide.md#备份与恢复)）。
+- 若 `wrangler.toml` 里的 `database_id` 仍是占位值，本地开发不受影响；`--remote` 操作前必须换成真实 ID。
+
+## 本地测试 Cron
+
+Worker 的定时触发器是每小时整点（`crons = ["0 * * * *"]`）。本地用 Wrangler 的测试入口手动触发：
+
+```bash
+# 停掉普通 npm run dev:worker（占用 8787），改为带 --test-scheduled 启动
+npx wrangler dev --local --test-scheduled
+
+# 另一个终端：触发 scheduled 事件（cron 参数按 URL 编码）
+curl "http://127.0.0.1:8787/__scheduled?cron=0+*+*+*+*"
+# -> Ran scheduled event
+```
+
+然后在界面的 **活动日志 → 调度运行** 查看这一轮记录（本地小时、窗口、命中/发送数、状态），或：
+
+```bash
+npx wrangler d1 execute substracker-db --local --command "SELECT status, local_hour, in_window, checked_count, sent_count FROM scheduler_runs ORDER BY started_at DESC LIMIT 5"
+```
+
+说明：
+
+- `--test-scheduled` 只影响本地 dev server，生产不需要也不应该配置该路由。
+- 触发时使用**当前真实时间**：`digestHour` 窗口（`localHour >= digestHour`）与提醒偏移是否命中取决于当前时区/日期。想立即看到偏移提醒，可在 设置 → 通用与偏好 把"每日摘要时间"设为"每小时（不限制摘要时间）"，并新建一条 `nextBillingDate` 为今天的订阅（默认提醒偏移含 0 天）；提醒会发给已启用渠道并写入日志。
+- 需要精确控制时间（DST、跨天、多小时重复）时，用 Vitest 里的 `runScheduler(env, fixedDate)`：见 `tests/worker/scheduler.test.ts`、`tests/acceptance/e2e-flows.test.ts`。
+- 未配置/未启用任何渠道时，调度仍会评估提醒并写入 `scheduler_runs`，但不会产生投递日志，也不会写入去重键（下一轮会再次命中）。
+
+## 检查与测试
+
+| 命令 | 作用 |
+|---|---|
+| `npm run typecheck` | 分别检查前端（`tsconfig.app.json`）与 Worker（`tsconfig.worker.json`） |
+| `npm test` | Vitest 全量运行：`tests/domain`（日期/农历/计费/提醒/货币）、`tests/worker`（Hono 路由 + 内存 D1 + 调度）、`tests/acceptance`（端到端业务与安全回归） |
+| `npm run build` | Vite 构建 SPA 到 `dist/`（部署时一并上传为静态资源） |
+| `npm run e2e` | Playwright 浏览器 E2E：自动构建、重置 `.wrangler/e2e`、在 `127.0.0.1:8788` 启动隔离 Worker 并跑 `e2e/app.spec.ts`（8 个用例，A–H 全流程） |
+| `npm run e2e:server` | 只启动 E2E 隔离 Worker（构建、重置 `.wrangler/e2e`、监听 8788），不跑测试；一般由 `npm run e2e` 自动调用 |
+| `npm run e2e:headed` / `npm run e2e:report` | 有头调试 / 打开最近的 HTML 报告（`playwright-report/`） |
+| `npm run e2e:install` | 安装 Playwright Chromium 与系统依赖（等价于 CI 的 `npx playwright install --with-deps chromium`；本地默认用 Chrome 可跳过） |
+
+- 当前基线（v4.0.0）：Vitest 13 个文件 / 106 个用例；Playwright 8 个用例（A–H，正常约 45–55 秒）。`npm test` 不依赖真实 D1 或外网：`tests/worker/mock-d1.ts` 提供内存 D1 实现，渠道/汇率相关测试 mock `fetch`，SSRF 测试通过 `tests/worker/dns-fixture.ts` 注入 DoH 解析结果。
+- E2E 只占用 **8788** 端口和 `.wrangler/e2e`，不会碰 5173/8787 的本地数据；本地默认使用已安装的 Chrome（可用 `PW_CHANNEL=chrome|chromium|msedge` 覆盖），CI 用 `npx playwright install --with-deps chromium` 安装 Chromium（本地可用 `npm run e2e:install`）。`E2E_SKIP_BUILD=1` 可复用已有 `dist/`；`E2E_PORT` / `E2E_BASE_URL` 可改端口/地址。
+- 同一时间只跑一个 `npm run e2e`（两个并发会争用 8788 与 `.wrangler/e2e`）。失败视频为 `retain-on-failure`：本地只用 Chrome 时先执行一次 `npx playwright install ffmpeg`（CI 的 Chromium 安装已包含 ffmpeg）。
+- 测试产物：`playwright-report/`、`test-results/`（失败时的 trace/video/screenshot），不要提交。
+- 项目暂无 ESLint/Prettier 配置；质量门禁是 `typecheck` + `test` + `build` +（UI 改动）`e2e`。
+
+## 常见问题
+
+| 现象 | 排查 |
+|---|---|
+| 接口 401 / 页面回到登录 | 会话 24h 过期；或改密码/登出已轮换 `jwt_secret` 吊销旧会话。重新登录即可 |
+| 写请求返回 403 `CSRF_BLOCKED` | `Origin` 与请求 URL 不同源。用同一主机名访问前端；反代时保留 `Host`；脚本调用请省略 `Origin` |
+| 写请求返回 415 `UNSUPPORTED_MEDIA_TYPE` | 声明了非 `application/json` 的 `Content-Type`；curl 发 JSON 时加 `-H "Content-Type: application/json"` |
+| `no such table: subscriptions` | 本地迁移没跑或持久化目录不对：执行 `npm run db:migrate:local`，确认没有混用 `--persist-to` |
+| `dev:worker` 报端口被占用 | 8787 被旧进程占用；结束旧进程，或改 `--port` 并同步修改 `vite.config.ts` 的代理目标 |
+| 页面提示 Worker 不可达 / 代理 500 | `npm run dev:worker` 未启动，或 Vite 代理目标不是 `127.0.0.1:8787` |
+| 改了 Worker 代码但行为没变 | Wrangler 会自动重载；若异常，重启 `npm run dev:worker`；改 `wrangler.toml`/`.dev.vars` 后需重启 |
+| `npm run e2e` 起不来 | 本地缺 Chrome 时设置 `PW_CHANNEL=chromium` 并 `npx playwright install chromium`；8788 被占用时设置 `E2E_PORT`；查看 `playwright-report/` |
+| 忘记管理员密码 | 没有在线找回入口。本地/生产重置方式见 [deployment.md](deployment.md#运维-runbook)（会清空管理员凭据，需重新初始化） |
