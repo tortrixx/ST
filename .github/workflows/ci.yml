@@ -24,7 +24,7 @@ concurrency:
 jobs:
   quality:
     name: Typecheck, tests & build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - name: Checkout
@@ -58,7 +58,7 @@ jobs:
 
   e2e:
     name: Playwright browser E2E
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - name: Checkout
