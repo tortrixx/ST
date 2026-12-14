@@ -1,5 +1,8 @@
 import * as React from 'react';
-import { api, ApiError, type AuthSession } from '@/client/api/client';
+import { api, type AuthSession } from '@/client/api/client';
+import { LanguageSwitch } from '@/client/components/LanguageSwitch';
+import { useT } from '@/client/i18n';
+import { getErrorMessage } from '@/client/lib/errors';
 import { COMMON_TIMEZONES, CURRENCY_OPTIONS } from '@/client/lib/format';
 import { Button } from '@/components/fabricui/button';
 import { Field, FieldError, FieldHint, FieldLabel, Input, PasswordStrength } from '@/components/fabricui/input';
@@ -14,7 +17,9 @@ export interface AuthGateProps {
 }
 
 export function AuthGate({ session, theme, onToggleTheme, onAuthenticated }: AuthGateProps) {
+  const t = useT();
   const isSetup = session.setupRequired;
+  const themeLabel = theme === 'dark' ? t('theme.switchToLight') : t('theme.switchToDark');
 
   const detectedTz = React.useMemo(() => {
     try {
@@ -44,20 +49,20 @@ export function AuthGate({ session, theme, onToggleTheme, onAuthenticated }: Aut
 
     const trimmedUser = username.trim();
     if (!trimmedUser) {
-      setError('Username is required.');
+      setError(t('auth.error.usernameRequired'));
       return;
     }
     if (!password) {
-      setError('Password is required.');
+      setError(t('auth.error.passwordRequired'));
       return;
     }
     if (isSetup) {
       if (password.length < 8) {
-        setError('Use at least 8 characters for the admin password.');
+        setError(t('auth.error.passwordTooShort'));
         return;
       }
       if (password !== confirmPassword) {
-        setError('Passwords do not match.');
+        setError(t('auth.error.passwordMismatch'));
         return;
       }
     }
@@ -71,15 +76,16 @@ export function AuthGate({ session, theme, onToggleTheme, onAuthenticated }: Aut
           timezone,
           defaultCurrency,
         });
-        toast.success('Workspace initialized', { description: `Signed in as ${trimmedUser}` });
+        toast.success(t('auth.toast.setupTitle'), {
+          description: t('auth.toast.setupDesc', { username: trimmedUser }),
+        });
       } else {
         await api.login({ username: trimmedUser, password });
-        toast.success('Signed in');
+        toast.success(t('auth.toast.signedIn'));
       }
       await onAuthenticated();
     } catch (err) {
-      const msg = err instanceof ApiError ? err.message : 'Authentication failed';
-      setError(msg);
+      setError(getErrorMessage(err, 'auth.error.failed'));
     } finally {
       setSubmitting(false);
     }
@@ -93,42 +99,49 @@ export function AuthGate({ session, theme, onToggleTheme, onAuthenticated }: Aut
             <span className="st-brand__mark" aria-hidden="true">ST</span>
             <span className="st-brand__title">SubsTracker</span>
           </div>
-          <Button variant="ghost" size="sm" onClick={onToggleTheme} aria-label="Toggle color theme">
-            {theme === 'dark' ? 'Light mode' : 'Dark mode'}
-          </Button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <LanguageSwitch />
+            <Button variant="ghost" size="sm" onClick={onToggleTheme} title={themeLabel}>
+              {theme === 'dark' ? t('theme.light') : t('theme.dark')}
+            </Button>
+          </div>
         </div>
 
         <div>
           <h1 className="st-auth-card__title">
-            {isSetup ? 'Initialize workspace' : 'Sign in to SubsTracker'}
+            {isSetup ? t('auth.title.setup') : t('auth.title.login')}
           </h1>
           <p className="st-auth-card__desc">
             {isSetup
-              ? 'Create your administrator account and default billing preferences. No default password is pre-configured.'
-              : 'Enter your administrator credentials to manage subscriptions and reminder channels.'}
+              ? t('auth.desc.setup')
+              : t('auth.desc.login')}
           </p>
         </div>
 
         <form className="st-form-stack" onSubmit={handleSubmit}>
           <Field>
-            <FieldLabel>Username</FieldLabel>
+            <FieldLabel>{t('auth.field.username')}</FieldLabel>
             <Input
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               autoComplete="username"
-              placeholder="admin"
+              placeholder={t('auth.placeholder.username')}
               required
             />
           </Field>
 
           <Field>
-            <FieldLabel>Password</FieldLabel>
+            <FieldLabel>{t('auth.field.password')}</FieldLabel>
             <Input
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               autoComplete={isSetup ? 'new-password' : 'current-password'}
-              placeholder={isSetup ? 'Minimum 8 characters' : 'Enter password'}
+              placeholder={
+                isSetup
+                  ? t('auth.placeholder.passwordSetup')
+                  : t('auth.placeholder.passwordLogin')
+              }
               required
             />
             {isSetup && <PasswordStrength value={password} />}
@@ -137,13 +150,13 @@ export function AuthGate({ session, theme, onToggleTheme, onAuthenticated }: Aut
           {isSetup && (
             <>
               <Field>
-                <FieldLabel>Confirm password</FieldLabel>
+                <FieldLabel>{t('auth.field.confirmPassword')}</FieldLabel>
                 <Input
                   type="password"
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   autoComplete="new-password"
-                  placeholder="Re-enter password"
+                  placeholder={t('auth.placeholder.confirmPassword')}
                   aria-invalid={confirmPassword.length > 0 && confirmPassword !== password ? 'true' : undefined}
                   required
                 />
@@ -151,9 +164,9 @@ export function AuthGate({ session, theme, onToggleTheme, onAuthenticated }: Aut
 
               <div className="st-form-grid">
                 <Field as="div">
-                  <FieldLabel>Timezone</FieldLabel>
+                  <FieldLabel>{t('auth.field.timezone')}</FieldLabel>
                   <Select
-                    label="Timezone"
+                    label={t('auth.field.timezone')}
                     options={tzOptions}
                     value={timezone}
                     onValueChange={setTimezone}
@@ -161,16 +174,16 @@ export function AuthGate({ session, theme, onToggleTheme, onAuthenticated }: Aut
                 </Field>
 
                 <Field as="div">
-                  <FieldLabel>Default currency</FieldLabel>
+                  <FieldLabel>{t('auth.field.defaultCurrency')}</FieldLabel>
                   <Select
-                    label="Default currency"
+                    label={t('auth.field.defaultCurrency')}
                     options={CURRENCY_OPTIONS}
                     value={defaultCurrency}
                     onValueChange={setDefaultCurrency}
                   />
                 </Field>
               </div>
-              <FieldHint>Preferences can be adjusted anytime in Settings.</FieldHint>
+              <FieldHint>{t('auth.hint.preferences')}</FieldHint>
             </>
           )}
 
@@ -179,11 +192,11 @@ export function AuthGate({ session, theme, onToggleTheme, onAuthenticated }: Aut
           <Button type="submit" variant="primary" size="lg" disabled={submitting}>
             {submitting
               ? isSetup
-                ? 'Creating workspace…'
-                : 'Signing in…'
+                ? t('auth.action.creating')
+                : t('auth.action.signingIn')
               : isSetup
-                ? 'Create admin & continue'
-                : 'Sign in'}
+                ? t('auth.action.createAdmin')
+                : t('auth.action.signIn')}
           </Button>
         </form>
       </div>

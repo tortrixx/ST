@@ -1,4 +1,5 @@
 import * as React from "react";
+import { useT, type MessageKey } from "@/client/i18n";
 import "./input.css";
 
 const cx = (...c: (string | false | undefined)[]) => c.filter(Boolean).join(" ");
@@ -75,16 +76,26 @@ export const InputGroupInput = React.forwardRef<HTMLInputElement, InputProps>(fu
  * thing that would help.
  */
 function strength(v: string) {
-  const checks: [boolean, string][] = [
-    [v.length >= 8, "Use at least 8 characters."],
-    [v.length >= 12, "Longer is stronger: aim for 12 or more."],
-    [/[a-z]/.test(v) && /[A-Z]/.test(v), "Mix in a capital letter."],
-    [/[\d\W_]/.test(v), "Add a number or a symbol."],
+  const checks: [boolean, MessageKey][] = [
+    [v.length >= 8, "fabric.password.checkLength8"],
+    [v.length >= 12, "fabric.password.checkLength12"],
+    [/[a-z]/.test(v) && /[A-Z]/.test(v), "fabric.password.checkCase"],
+    [/[\d\W_]/.test(v), "fabric.password.checkSymbol"],
   ];
   const score = v ? Math.max(1, checks.filter(c => c[0]).length) : 0; // anything typed is at least "Weak"
-  const words = ["", "Weak.", "Fair.", "Good.", "Strong."];
-  const tip = !v ? "Use at least 8 characters (12+ recommended)." : score === 4 ? "Nicely done." : checks.find(c => !c[0])![1];
-  return { score, word: words[score], tip };
+  const words: MessageKey[] = [
+    "fabric.password.wordWeak",
+    "fabric.password.wordWeak",
+    "fabric.password.wordFair",
+    "fabric.password.wordGood",
+    "fabric.password.wordStrong",
+  ];
+  const tip: MessageKey = !v
+    ? "fabric.password.tipDefault"
+    : score === 4
+      ? "fabric.password.tipDone"
+      : checks.find(c => !c[0])![1];
+  return { score, word: score === 0 ? null : words[score], tip };
 }
 
 export type PasswordStrengthProps = React.HTMLAttributes<HTMLDivElement> & {
@@ -97,11 +108,12 @@ export type PasswordStrengthProps = React.HTMLAttributes<HTMLDivElement> & {
  * gets stronger, a word for where it is, and a tip for what would help.
  */
 export function PasswordStrength({ value, className, ...props }: PasswordStrengthProps) {
+  const t = useT();
   const { score, word, tip } = strength(value);
   return (
     <div className={cx("fui fui-input strength", className)} data-score={score} aria-live="polite" {...props}>
       <div className="strength__bar" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
-      <div className="strength__text"><span className="strength__word">{word}</span> <span className="strength__tip">{tip}</span></div>
+      <div className="strength__text"><span className="strength__word">{word ? t(word) : ""}</span> <span className="strength__tip">{t(tip)}</span></div>
     </div>
   );
 }

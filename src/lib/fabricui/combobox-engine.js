@@ -20,6 +20,7 @@
  * Multiple: Backspace in an empty field removes the last chip.
  */
 import { ClothDrop } from "./cloth-drop";
+import { t } from "@/client/i18n/core";
 
 // text that goes into HTML (labels can come from users: "Create …")
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -36,7 +37,7 @@ export class Combobox {
    */
   constructor(root, o) {
     this.root = root;
-    this.o = Object.assign({ multiple: false, placeholder: "Search", label: "Options", empty: () => "Nothing found" }, o);
+    this.o = Object.assign({ multiple: false, placeholder: t("fabric.combobox.search"), label: t("fabric.combobox.options"), empty: () => t("fabric.combobox.nothingFound") }, o);
     this.options = this.o.options.slice();
     this.multi = this.o.multiple;
     this.value = this.multi ? new Set(this.o.value || []) : (this.o.value ?? null);
@@ -51,7 +52,7 @@ export class Combobox {
           ${this.multi ? "" : `<span class="cb__lead" aria-hidden="true"></span>`}
           <input class="cb__input" type="text" role="combobox" autocomplete="off" spellcheck="false"
             aria-label="${esc(this.o.label)}" aria-expanded="false" aria-controls="${id}" aria-autocomplete="list" placeholder="${esc(this.o.placeholder)}" />
-          <button class="cb__toggle" type="button" tabindex="-1" aria-label="Show options">${svg(Combobox.CHEVRON)}</button>
+          <button class="cb__toggle" type="button" tabindex="-1" aria-label="${esc(t("fabric.combobox.showOptions"))}">${svg(Combobox.CHEVRON)}</button>
         </div>
         <div class="cloth cb__cloth" aria-hidden="true"><canvas></canvas></div>
         <div class="cb__body"><div class="cb__inner" inert><ul class="cb__list" id="${id}" role="listbox" aria-label="${esc(this.o.label)}"${this.multi ? ` aria-multiselectable="true"` : ""}></ul></div></div>
@@ -342,7 +343,7 @@ export class Combobox {
       if (o.dot) chip.style.setProperty("--dot", o.dot);    // the chip takes a tint of its colour
       if (v !== added) chip.style.animation = "none";        // only a new pick springs in
       chip.innerHTML = `${o.dot ? `<span class="cb__dot" style="--dot:${esc(o.dot)}"></span>` : ""}${esc(o.label)}` +
-        `<button class="badge__remove" type="button" aria-label="Remove ${esc(o.label)}">${svg(Combobox.X)}</button>`;
+        `<button class="badge__remove" type="button" aria-label="${esc(t("fabric.combobox.removeOption", { label: o.label }))}">${svg(Combobox.X)}</button>`;
       this.input.before(chip);
     }
     this.input.placeholder = this.value.size ? "" : this.o.placeholder;

@@ -1,11 +1,12 @@
 import * as React from 'react';
 import {
   api,
-  ApiError,
   type DeliveryLogDto,
   type SchedulerRunDto,
   type SubscriptionDto,
 } from '@/client/api/client';
+import { t as translate, useT } from '@/client/i18n';
+import { getErrorMessage } from '@/client/lib/errors';
 import { formatIsoShort } from '@/client/lib/format';
 import { Badge } from '@/components/fabricui/badge';
 import { Button } from '@/components/fabricui/button';
@@ -17,7 +18,10 @@ export interface LogsPageProps {
   subscriptions: SubscriptionDto[];
 }
 
+const REFRESH_PATH = 'M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6';
+
 export function LogsPage({ subscriptions }: LogsPageProps) {
+  const t = useT();
   const [activeTab, setActiveTab] = React.useState<'deliveries' | 'scheduler'>('deliveries');
 
   const [deliveries, setDeliveries] = React.useState<DeliveryLogDto[]>([]);
@@ -38,6 +42,8 @@ export function LogsPage({ subscriptions }: LogsPageProps) {
     return map;
   }, [subscriptions]);
 
+  // Stable callbacks: translate at call time so a language switch does not
+  // reset pagination or refetch the logs.
   const loadDeliveries = React.useCallback(async (before?: string) => {
     setDelLoading(true);
     try {
@@ -46,8 +52,8 @@ export function LogsPage({ subscriptions }: LogsPageProps) {
       setDelNextBefore(res.nextBefore);
       setDelHasMore(res.hasMore);
     } catch (err) {
-      toast.error('Failed to load delivery logs', {
-        description: err instanceof ApiError ? err.message : 'Request failed',
+      toast.error(translate('logs.toast.deliveriesLoadFailed'), {
+        description: getErrorMessage(err, 'logs.toast.unableLoadDeliveries'),
       });
     } finally {
       setDelLoading(false);
@@ -62,8 +68,8 @@ export function LogsPage({ subscriptions }: LogsPageProps) {
       setRunNextBefore(res.nextBefore);
       setRunHasMore(res.hasMore);
     } catch (err) {
-      toast.error('Failed to load scheduler runs', {
-        description: err instanceof ApiError ? err.message : 'Request failed',
+      toast.error(translate('logs.toast.runsLoadFailed'), {
+        description: getErrorMessage(err, 'logs.toast.unableLoadRuns'),
       });
     } finally {
       setRunLoading(false);
@@ -75,12 +81,26 @@ export function LogsPage({ subscriptions }: LogsPageProps) {
     void loadRuns();
   }, [loadDeliveries, loadRuns]);
 
+  const activeLoading = activeTab === 'deliveries' ? delLoading : runLoading;
+
   const refreshActive = () => {
     if (activeTab === 'deliveries') {
       void loadDeliveries();
     } else {
       void loadRuns();
     }
+  };
+
+  const deliveryStatusLabel = (status: string) => {
+    if (status === 'sent' || status === 'ok') return t('logs.status.delivered');
+    if (status === 'failed') return t('logs.status.failed');
+    return status;
+  };
+
+  const runStatusLabel = (status: string) => {
+    if (status === 'ok' || status === 'completed') return t('logs.runs.statusOk');
+    if (status === 'error') return t('logs.runs.statusError');
+    return status;
   };
 
   const deliveriesContent = (
@@ -93,26 +113,26 @@ export function LogsPage({ subscriptions }: LogsPageProps) {
         </div>
       ) : deliveries.length === 0 ? (
         <p style={{ margin: '12px 0', fontSize: 13, color: 'var(--fabric-text-dim)' }}>
-          No notification delivery logs recorded yet.
+          {t('logs.deliveries.empty')}
         </p>
       ) : (
         <div className="st-log-table-wrap">
           <table className="st-log-table">
             <thead>
               <tr>
-                <th>Time</th>
-                <th>Channel</th>
-                <th>Target</th>
-                <th>Rule</th>
-                <th>Status</th>
-                <th>Detail</th>
+                <th>{t('logs.deliveries.time')}</th>
+                <th>{t('logs.deliveries.channel')}</th>
+                <th>{t('logs.deliveries.target')}</th>
+                <th>{t('logs.deliveries.rule')}</th>
+                <th>{t('logs.deliveries.status')}</th>
+                <th>{t('logs.deliveries.detail')}</th>
               </tr>
             </thead>
             <tbody>
               {deliveries.map((d) => {
                 const subName = d.subscriptionId
                   ? subNameById.get(d.subscriptionId) ?? d.subscriptionId.slice(0, 8)
-                  : 'System';
+                  : t('logs.system');
                 const ok = d.status === 'sent' || d.status === 'ok';
                 return (
                   <tr key={d.id}>
@@ -124,7 +144,7 @@ export function LogsPage({ subscriptions }: LogsPageProps) {
                     <td className="mono">{d.ruleKey}</td>
                     <td>
                       <Badge variant={ok ? 'success' : 'danger'} size="sm" dot>
-                        {d.status}
+                        {deliveryStatusLabel(d.status)}
                       </Badge>
                     </td>
                     <td style={{ maxWidth: 300, wordBreak: 'break-word', color: 'var(--fabric-text-mid)' }}>
@@ -146,7 +166,7 @@ export function LogsPage({ subscriptions }: LogsPageProps) {
             onClick={() => void loadDeliveries(delNextBefore)}
             disabled={delLoading}
           >
-            {delLoading ? 'Loading…' : 'Load older deliveries'}
+            {delLoading ? t('common.loading') : t('logs.deliveries.loadOlder')}
           </Button>
         </div>
       )}
@@ -163,21 +183,21 @@ export function LogsPage({ subscriptions }: LogsPageProps) {
         </div>
       ) : runs.length === 0 ? (
         <p style={{ margin: '12px 0', fontSize: 13, color: 'var(--fabric-text-dim)' }}>
-          No hourly scheduler runs recorded yet.
+          {t('logs.runs.empty')}
         </p>
       ) : (
         <div className="st-log-table-wrap">
           <table className="st-log-table">
             <thead>
               <tr>
-                <th>Started</th>
-                <th>Local Hour</th>
-                <th>Window</th>
-                <th>Checked</th>
-                <th>Matched</th>
-                <th>Sent</th>
-                <th>Auto-renewed</th>
-                <th>Status</th>
+                <th>{t('logs.runs.started')}</th>
+                <th>{t('logs.runs.localHour')}</th>
+                <th>{t('logs.runs.window')}</th>
+                <th>{t('logs.runs.checked')}</th>
+                <th>{t('logs.runs.matched')}</th>
+                <th>{t('logs.runs.sent')}</th>
+                <th>{t('logs.runs.autoRenewed')}</th>
+                <th>{t('logs.runs.status')}</th>
               </tr>
             </thead>
             <tbody>
@@ -193,7 +213,7 @@ export function LogsPage({ subscriptions }: LogsPageProps) {
                     </td>
                     <td>
                       <Badge size="sm" variant={r.inWindow ? 'solid' : 'default'}>
-                        {r.inWindow ? 'In window' : 'Off-hour'}
+                        {r.inWindow ? t('logs.runs.inWindow') : t('logs.runs.offHour')}
                       </Badge>
                     </td>
                     <td className="tabular">{r.checkedCount}</td>
@@ -202,7 +222,7 @@ export function LogsPage({ subscriptions }: LogsPageProps) {
                     <td className="tabular">{r.autoRenewedCount}</td>
                     <td>
                       <Badge variant={isOk ? 'success' : 'danger'} size="sm" dot>
-                        {r.status}
+                        {runStatusLabel(r.status)}
                       </Badge>
                       {r.reason && (
                         <div style={{ fontSize: 11.5, color: 'var(--fabric-text-dim)', marginTop: 2 }}>
@@ -226,7 +246,7 @@ export function LogsPage({ subscriptions }: LogsPageProps) {
             onClick={() => void loadRuns(runNextBefore)}
             disabled={runLoading}
           >
-            {runLoading ? 'Loading…' : 'Load older runs'}
+            {runLoading ? t('common.loading') : t('logs.runs.loadOlder')}
           </Button>
         </div>
       )}
@@ -236,30 +256,42 @@ export function LogsPage({ subscriptions }: LogsPageProps) {
   return (
     <>
       <div className="st-page-head">
-        <div>
-          <h1 className="st-page-head__title">Activity Logs</h1>
-          <p className="st-page-head__sub">
-            Notification delivery audit trail and hourly Cron scheduler execution history.
-          </p>
+        <div className="st-page-head__main">
+          <div className="st-page-head__eyebrow">
+            <span className="st-page-head__dot" aria-hidden="true" />
+            {t('nav.logs')}
+          </div>
+          <h1 className="st-page-head__title">{t('logs.title')}</h1>
+          <p className="st-page-head__sub">{t('logs.subtitle')}</p>
         </div>
-        <Button variant="ghost" size="md" onClick={refreshActive}>
-          Refresh
-        </Button>
+        <div className="st-page-head__actions">
+          <Button
+            variant="ghost"
+            size="md"
+            onClick={refreshActive}
+            disabled={activeLoading}
+          >
+            <svg className="icon icon--sm" viewBox="0 0 24 24" aria-hidden="true">
+              <path d={REFRESH_PATH} />
+            </svg>
+            {activeLoading ? t('common.refreshing') : t('common.refresh')}
+          </Button>
+        </div>
       </div>
 
       <Tabs
-        label="Activity log views"
+        label={t('logs.tabs.label')}
         value={activeTab}
         onValueChange={(v) => setActiveTab(v as 'deliveries' | 'scheduler')}
         items={[
           {
             value: 'deliveries',
-            label: `Delivery Logs (${deliveries.length})`,
+            label: t('logs.tabs.deliveries', { count: deliveries.length }),
             content: deliveriesContent,
           },
           {
             value: 'scheduler',
-            label: `Scheduler Runs (${runs.length})`,
+            label: t('logs.tabs.scheduler', { count: runs.length }),
             content: runsContent,
           },
         ]}

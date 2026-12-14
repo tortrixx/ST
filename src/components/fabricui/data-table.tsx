@@ -3,6 +3,7 @@
 import * as React from "react";
 import { mount } from "@/lib/fabricui/mount";
 import { DataTable as Engine } from "@/lib/fabricui/data-table-engine";
+import { useLocale } from "@/client/i18n";
 import { start } from "@/lib/fabricui/skeleton-engine";
 import { weave } from "@/lib/fabricui/avatar-engine";
 import "./button.css";
@@ -74,6 +75,7 @@ export type DataTableHandle = {
  */
 function DataTableInner<R>(props: DataTableProps<R>, ref: React.ForwardedRef<DataTableHandle>) {
   const { rows, toolbar, children, className, style } = props;
+  const locale = useLocale();
   const body = React.useRef<HTMLDivElement>(null);
   const engine = React.useRef<Engine | null>(null);
   const cbs = React.useRef(props);
@@ -130,6 +132,11 @@ function DataTableInner<R>(props: DataTableProps<R>, ref: React.ForwardedRef<Dat
     render: () => engine.current?.render(),
     get selected() { return engine.current?.selected ?? new Set(); },
   }), []);
+
+  // re-draw rows/footer in the new language after a locale switch
+  React.useEffect(() => {
+    engine.current?.render();
+  }, [locale]);
 
   return (
     <div className={["fui fui-data-table fui-checkbox fui-skeleton fui-badge fui-avatar dt", className].filter(Boolean).join(" ")} style={style}>

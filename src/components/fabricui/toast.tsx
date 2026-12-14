@@ -3,6 +3,7 @@
 import * as React from "react";
 import { mount } from "@/lib/fabricui/mount";
 import { Toaster as ToasterEngine, agent as agentToast } from "@/lib/fabricui/toast-engine";
+import { useT } from "@/client/i18n";
 import "./button.css";
 import "./toast.css";
 
@@ -88,6 +89,7 @@ export type ToasterProps = {
  * it falls; dismissed toasts collapse plainly and the stack closes up.
  */
 export function Toaster({ max = 3, duration = 4000, className }: ToasterProps) {
+  const t = useT();
   const list = React.useRef<HTMLOListElement>(null);
   useIsoLayoutEffect(() => {
     const m = mount(() => new ToasterEngine(list.current!, { max, duration }));
@@ -100,6 +102,6 @@ export function Toaster({ max = 3, duration = 4000, className }: ToasterProps) {
     };
   }, [max, duration]);
   return (
-    <ol ref={list} className={["fui fui-toast toasts", className].filter(Boolean).join(" ")} aria-live="polite" aria-label="Notifications" />
+    <ol ref={list} className={["fui fui-toast toasts", className].filter(Boolean).join(" ")} aria-live="polite" aria-label={t("toast.notifications")} />
   );
 }

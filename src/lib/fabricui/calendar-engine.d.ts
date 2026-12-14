@@ -3,19 +3,21 @@
 export class CalendarDropdown {
     /**
      * @param {HTMLElement} root the .cal element
-     * @param {{ start?: Date | null, end?: Date | null, onChange?: (value: any) => void, mode?: "range" | "single", placeholder?: string }} [options]
+     * @param {{ start?: Date | null, end?: Date | null, onChange?: (value: any) => void, mode?: "range" | "single", placeholder?: string, locale?: string }} [options]
      */
-    constructor(root: HTMLElement, { start, end, onChange, mode, placeholder }?: {
+    constructor(root: HTMLElement, { start, end, onChange, mode, placeholder, locale }?: {
         start?: Date | null;
         end?: Date | null;
         onChange?: (value: any) => void;
         mode?: "range" | "single";
         placeholder?: string;
+        locale?: string;
     });
     root: HTMLElement;
     onChange: (value: any) => void;
     single: boolean;
     placeholder: string;
+    locale: string;
     today: Date;
     start: Date;
     end: Date;
@@ -44,6 +46,8 @@ export class CalendarDropdown {
      * @param {Date | null} [end]
      */
     setValue(start: Date | null | undefined, end?: Date | null): void;
+    /** Re-render labels/month grid after a language or placeholder change. */
+    setLocale(locale?: string, placeholder?: string): void;
     /** (Fabric Kit) Stop its timers and the cloth's frames when the component goes. */
     destroy(): void;
     pick(date: any): void;

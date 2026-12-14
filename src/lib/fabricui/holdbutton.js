@@ -15,6 +15,7 @@
  * Keyboard: hold Space or Enter. Reduced motion (or no WebGL): a plain fill.
  */
 import { ClothSheet } from "./cloth-sheet";
+import { t } from "@/client/i18n/core";
 
 export class HoldButton {
   static HOLD = 1.2;        // s of holding to confirm
@@ -29,8 +30,8 @@ export class HoldButton {
   constructor(el, { onConfirm = () => {} } = {}) {
     this.el = el;
     this.onConfirm = onConfirm;
-    this.label = el.dataset.label || "Hold to delete";
-    this.doneText = el.dataset.done || "Deleted";
+    this.label = el.dataset.label || t("fabric.hold.delete");
+    this.doneText = el.dataset.done || t("fabric.hold.deleted");
     // data-done is also the "done" state (it plays the pop): read the text, then clear it,
     // so the pop plays when a hold completes, not when the button first appears
     el.removeAttribute("data-done");
@@ -38,7 +39,7 @@ export class HoldButton {
     this.p = 0;
     this.holding = false;
     this.phase = "idle";            // idle | fill | done | exit
-    el.setAttribute("aria-label", `${this.label}: press and hold`);
+    el.setAttribute("aria-label", `${this.label}${t("fabric.hold.pressAndHold")}`);
     this.canvas = document.createElement("canvas");
     this.canvas.className = "hb__cloth";
     this.bar = document.createElement("span");

@@ -1,3 +1,4 @@
+import { t } from "@/client/i18n/core";
 /*
  * tooltip-engine.js — the shared Tooltip (styles in tooltip.css). From tooltip.js.
  *
@@ -129,7 +130,7 @@ export class Tooltips {
     clearTimeout(this.openT);
     // say it in place, without re-animating
     if (this.tip.dataset.state !== "open") this.lastHide = performance.now();
-    this.show(el, `${CHECK}<span>Copied</span>`);
+    this.show(el, `${CHECK}<span>${t("fabric.tooltip.copied")}</span>`);
     clearTimeout(this.copyT);
     this.copyT = setTimeout(() => {
       if (this.current === el) this.show(el);

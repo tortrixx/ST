@@ -161,6 +161,17 @@ export class ApiError extends Error {
   }
 }
 
+let lastUnauthorizedEmit = 0;
+
+/** Broadcast session expiry once per burst so the shell can switch to the login screen. */
+function notifyUnauthorized(): void {
+  if (typeof window === 'undefined') return;
+  const now = Date.now();
+  if (now - lastUnauthorizedEmit < 2000) return;
+  lastUnauthorizedEmit = now;
+  window.dispatchEvent(new CustomEvent('st:unauthorized'));
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
   if (init?.body !== undefined && !headers.has('Content-Type')) {
@@ -184,6 +195,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
 
   if (!res.ok) {
+    if (res.status === 401 && !path.startsWith('/api/auth/')) {
+      notifyUnauthorized();
+    }
     const errMsg =
       (json && typeof json.error === 'string' && json.error) ||
       (json && typeof json.message === 'string' && json.message) ||

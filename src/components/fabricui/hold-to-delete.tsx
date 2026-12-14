@@ -4,6 +4,7 @@ import * as React from "react";
 import { mount } from "@/lib/fabricui/mount";
 import { HoldDelete } from "@/lib/fabricui/holddelete";
 import { HoldButton as HoldButtonEngine } from "@/lib/fabricui/holdbutton";
+import { useT } from "@/client/i18n";
 import "./hold-to-delete.css";
 
 const useIsoLayoutEffect = typeof window !== "undefined" ? React.useLayoutEffect : React.useEffect;
@@ -119,7 +120,10 @@ export type HoldButtonProps = Omit<React.ButtonHTMLAttributes<HTMLButtonElement>
  * turns to the done text, the button gives a little squash, and the cloth
  * slides on out. Keyboard: hold Space or Enter.
  */
-export function HoldButton({ label = "Hold to delete", doneLabel = "Deleted", onConfirm, className, ...props }: HoldButtonProps) {
+export function HoldButton({ label, doneLabel, onConfirm, className, ...props }: HoldButtonProps) {
+  const t = useT();
+  const resolvedLabel = label ?? t("fabric.hold.delete");
+  const resolvedDoneLabel = doneLabel ?? t("fabric.hold.deleted");
   const el = React.useRef<HTMLButtonElement>(null);
   const confirm = React.useRef(onConfirm);
   useIsoLayoutEffect(() => { confirm.current = onConfirm; });
@@ -130,19 +134,19 @@ export function HoldButton({ label = "Hold to delete", doneLabel = "Deleted", on
     const m = mount(() => new HoldButtonEngine(el.current!, { onConfirm: () => confirm.current?.() }));
     setStandIn(false);
     return () => m.dispose();
-    // the engine reads the labels once, when it's made
-  }, []);
+    // the engine reads the labels once, when it's made: rebuild if the language changes
+  }, [resolvedLabel, resolvedDoneLabel]);
 
   return (
     <button
       ref={el}
       type="button"
       className={["fui fui-hold-to-delete hb", className].filter(Boolean).join(" ")}
-      data-label={label}
-      data-done={doneLabel}
+      data-label={resolvedLabel}
+      data-done={resolvedDoneLabel}
       {...props}
     >
-      {standIn && <span className="hb__text">{label}</span>}
+      {standIn && <span className="hb__text">{resolvedLabel}</span>}
     </button>
   );
 }

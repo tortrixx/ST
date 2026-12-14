@@ -1,0 +1,126 @@
+export const en = {
+  // Calendar / date picker
+  'fabric.calendar.placeholder': 'Pick a date',
+  'fabric.calendar.today': 'Today',
+  'fabric.calendar.tomorrow': 'Tomorrow',
+  'fabric.calendar.nextWeek': 'Next week',
+  'fabric.calendar.chooseDate': 'Choose a date',
+  'fabric.calendar.chooseDates': 'Choose dates',
+  'fabric.calendar.previousMonth': 'Previous month',
+  'fabric.calendar.nextMonth': 'Next month',
+  'fabric.calendar.endDate': 'end date',
+  'fabric.calendar.weekdays': 'S,M,T,W,T,F,S',
+
+  // Data table
+  'fabric.table.summary': '{from}–{to} of {total}',
+  'fabric.table.previousPage': 'Previous page',
+  'fabric.table.nextPage': 'Next page',
+  'fabric.table.pages': 'Pages',
+  'fabric.table.page': 'Page {page}',
+  'fabric.table.selectAll': 'Select all on this page',
+  'fabric.table.selectRow': 'Select {name}',
+  'fabric.table.actions': 'Actions',
+  'fabric.table.emptyTitle': 'Nothing here yet',
+
+  // Command menu
+  'fabric.command.menuLabel': 'Command menu',
+  'fabric.command.listLabel': 'Commands',
+  'fabric.command.noResults': 'No results',
+
+  // Password strength
+  'fabric.password.checkLength8': 'Use at least 8 characters.',
+  'fabric.password.checkLength12': 'Longer is stronger: aim for 12 or more.',
+  'fabric.password.checkCase': 'Mix in a capital letter.',
+  'fabric.password.checkSymbol': 'Add a number or a symbol.',
+  'fabric.password.tipDefault': 'Use at least 8 characters (12+ recommended).',
+  'fabric.password.tipDone': 'Nicely done.',
+  'fabric.password.wordWeak': 'Weak.',
+  'fabric.password.wordFair': 'Fair.',
+  'fabric.password.wordGood': 'Good.',
+  'fabric.password.wordStrong': 'Strong.',
+
+  // Combobox / select / misc
+  'fabric.combobox.search': 'Search',
+  'fabric.combobox.options': 'Options',
+  'fabric.combobox.nothingFound': 'Nothing found',
+  'fabric.combobox.showOptions': 'Show options',
+  'fabric.combobox.removeOption': 'Remove {label}',
+
+  // Charts
+  'fabric.chart.date': 'Date',
+  'fabric.chart.day': 'Day',
+  'fabric.chart.defaultTitle': 'Chart',
+  'fabric.chart.value': 'Value',
+  'fabric.chart.legend': 'Legend',
+  'fabric.chart.range': 'Range',
+
+  // Secret reveal / hold to delete / tooltip
+  'fabric.secret.reveal': 'Reveal',
+  'fabric.hold.delete': 'Hold to delete',
+  'fabric.hold.deleted': 'Deleted',
+  'fabric.hold.undo': 'Undo',
+  'fabric.hold.empty': 'All items deleted',
+  'fabric.hold.pressAndHold': ': press and hold',
+  'fabric.hold.deleteAria': 'Delete {name}: press and hold',
+  'fabric.tooltip.copied': 'Copied',
+} as const;
+
+export const zh: Record<keyof typeof en, string> = {
+  'fabric.calendar.placeholder': '选择日期',
+  'fabric.calendar.today': '今天',
+  'fabric.calendar.tomorrow': '明天',
+  'fabric.calendar.nextWeek': '一周后',
+  'fabric.calendar.chooseDate': '选择日期',
+  'fabric.calendar.chooseDates': '选择日期范围',
+  'fabric.calendar.previousMonth': '上个月',
+  'fabric.calendar.nextMonth': '下个月',
+  'fabric.calendar.endDate': '结束日期',
+  'fabric.calendar.weekdays': '日,一,二,三,四,五,六',
+
+  'fabric.table.summary': '第 {from}–{to} 条，共 {total} 条',
+  'fabric.table.previousPage': '上一页',
+  'fabric.table.nextPage': '下一页',
+  'fabric.table.pages': '分页',
+  'fabric.table.page': '第 {page} 页',
+  'fabric.table.selectAll': '选择本页全部',
+  'fabric.table.selectRow': '选择 {name}',
+  'fabric.table.actions': '操作',
+  'fabric.table.emptyTitle': '暂无数据',
+
+  'fabric.command.menuLabel': '命令菜单',
+  'fabric.command.listLabel': '命令列表',
+  'fabric.command.noResults': '无匹配结果',
+
+  'fabric.password.checkLength8': '至少使用 8 个字符。',
+  'fabric.password.checkLength12': '越长越安全：建议 12 个字符以上。',
+  'fabric.password.checkCase': '混合使用大小写字母。',
+  'fabric.password.checkSymbol': '加入数字或符号。',
+  'fabric.password.tipDefault': '至少 8 个字符（推荐 12 个以上）。',
+  'fabric.password.tipDone': '很棒，密码强度足够。',
+  'fabric.password.wordWeak': '弱。',
+  'fabric.password.wordFair': '一般。',
+  'fabric.password.wordGood': '良好。',
+  'fabric.password.wordStrong': '强。',
+
+  'fabric.combobox.search': '搜索',
+  'fabric.combobox.options': '选项',
+  'fabric.combobox.nothingFound': '没有找到匹配项',
+  'fabric.combobox.showOptions': '显示选项',
+  'fabric.combobox.removeOption': '移除 {label}',
+
+  'fabric.chart.date': '日期',
+  'fabric.chart.day': '日期',
+  'fabric.chart.defaultTitle': '图表',
+  'fabric.chart.value': '数值',
+  'fabric.chart.legend': '图例',
+  'fabric.chart.range': '范围',
+
+  'fabric.secret.reveal': '显示',
+  'fabric.hold.delete': '长按删除',
+  'fabric.hold.deleted': '已删除',
+  'fabric.hold.undo': '撤销',
+  'fabric.hold.empty': '已全部删除',
+  'fabric.hold.pressAndHold': '：按住不放',
+  'fabric.hold.deleteAria': '删除 {name}：按住不放',
+  'fabric.tooltip.copied': '已复制',
+};

@@ -41,6 +41,8 @@ export class Dialog {
   open() {
     if (this.isOpen) return;
     this.root.setAttribute("data-open", "");
+    this.root.setAttribute("role", "dialog");
+    this.root.setAttribute("aria-modal", "true");
     this.backdrop.dataset.state = "open";
     this.inner.inert = false;
     this.veil.pop();
@@ -52,6 +54,8 @@ export class Dialog {
   close(reason = "dismiss") {
     if (!this.isOpen) return;
     this.root.removeAttribute("data-open");
+    this.root.removeAttribute("role");
+    this.root.removeAttribute("aria-modal");
     this.backdrop.dataset.state = "closed";
     this.inner.inert = true;
     this.veil.unpop();

@@ -2,17 +2,19 @@
  * calendar-engine.js — the calendar dropdown (calendar.css).
  * Instant CSS-transitioned dropdown without offscreen WebGL canvas overhang.
  */
+import { t as translate } from "@/client/i18n/core";
 
 export class CalendarDropdown {
   /**
    * @param {HTMLElement} root the .cal element
-   * @param {{ start?: Date | null, end?: Date | null, onChange?: (value: any) => void, mode?: "range" | "single", placeholder?: string }} [options]
+   * @param {{ start?: Date | null, end?: Date | null, onChange?: (value: any) => void, mode?: "range" | "single", placeholder?: string, locale?: string }} [options]
    */
-  constructor(root, { start, end, onChange, mode = "range", placeholder = "Pick a date" } = {}) {
+  constructor(root, { start, end, onChange, mode = "range", placeholder = translate("fabric.calendar.placeholder"), locale } = {}) {
     this.root = root;
     this.onChange = onChange;
     this.single = mode === "single";
     this.placeholder = placeholder;
+    this.locale = locale || (typeof document !== "undefined" && document.documentElement.lang) || "en-US";
     this.today = this.#strip(new Date());
     this.start = start || !this.single ? this.#strip(start ?? this.today) : null;
     this.end = this.start && this.#strip(this.single ? this.start : end ?? this.start);
@@ -55,8 +57,14 @@ export class CalendarDropdown {
       if (this.isOpen && !root.contains(e.target)) this.close();
     });
     document.addEventListener("keydown", e => {
-      if (e.key === "Escape" && this.isOpen) { this.close(); this.trigger.focus(); }
-    });
+      // Capture phase: stop Escape from reaching a parent native <dialog> and closing the whole modal.
+      if (e.key === "Escape" && this.isOpen) {
+        e.preventDefault();
+        e.stopPropagation();
+        this.close();
+        this.trigger.focus();
+      }
+    }, true);
 
     this.#renderLabel();
     this.#renderGrid();
@@ -78,6 +86,11 @@ export class CalendarDropdown {
     this.trigger.setAttribute("aria-expanded", "true");
     this.inner.inert = false;
     if (this.shadow) this.shadow.style.opacity = "1";
+    // Move focus into the grid so arrow keys work right away.
+    const day =
+      this.grid.querySelector('.day[tabindex="0"]') ||
+      this.grid.querySelector(".day:not([data-outside])");
+    day?.focus({ preventScroll: true });
     requestAnimationFrame(() => {
       if (this.isOpen) this.body?.scrollIntoView({ block: "nearest", behavior: "smooth" });
     });
@@ -162,7 +175,15 @@ export class CalendarDropdown {
   // ---------- helpers ----------
   #strip(d) { return new Date(d.getFullYear(), d.getMonth(), d.getDate()); }
   #monthOf(d) { return new Date(d.getFullYear(), d.getMonth(), 1); }
-  #fmt(d, weekday) { return d.toLocaleDateString("en-US", { weekday, month: "short", day: "numeric" }); }
+  #fmt(d, weekday) { return d.toLocaleDateString(this.locale, { weekday, month: "short", day: "numeric" }); }
+
+  /** Re-render labels after a language switch or placeholder change. */
+  setLocale(locale, placeholder) {
+    if (locale) this.locale = locale;
+    if (placeholder !== undefined) this.placeholder = placeholder;
+    this.#renderLabel();
+    this.#renderGrid();
+  }
 
   #renderLabel() {
     const el = this.labelEl;
@@ -174,7 +195,7 @@ export class CalendarDropdown {
       el.append(`${this.#fmt(this.start, "short")} – `);
       const hint = document.createElement("span");
       hint.className = "muted";
-      hint.textContent = "end date";
+      hint.textContent = translate("fabric.calendar.endDate");
       el.append(hint);
     } else if (this.start.getTime() === this.end.getTime()) {
       el.textContent = this.#fmt(this.start, "long");            // "Monday, Dec 15"
@@ -187,7 +208,7 @@ export class CalendarDropdown {
 
   #renderGrid(focusDay) {
     const y = this.view.getFullYear(), m = this.view.getMonth();
-    this.monthEl.textContent = this.view.toLocaleDateString("en-US", { month: "long", year: "numeric" });
+    this.monthEl.textContent = this.view.toLocaleDateString(this.locale, { month: "long", year: "numeric" });
 
     const first = new Date(y, m, 1 - new Date(y, m, 1).getDay());
     const frag = document.createDocumentFragment();
@@ -200,7 +221,7 @@ export class CalendarDropdown {
       b.className = "day";
       b.dataset.time = d.getTime();
       b.tabIndex = -1;
-      b.setAttribute("aria-label", d.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" }));
+      b.setAttribute("aria-label", d.toLocaleDateString(this.locale, { weekday: "long", month: "long", day: "numeric", year: "numeric" }));
       if (d.getMonth() !== m) b.dataset.outside = "";
       if (d.getTime() === this.today.getTime()) b.dataset.today = "";
       const face = document.createElement("span");
