@@ -529,15 +529,32 @@ subscriptionRoutes.patch('/:id', async (c) => {
     } catch {
       overdue = false;
     }
-    if (overdue) {
+    // Only re-anchor when the stored date itself is valid; legacy out-of-range dates are left
+    // untouched (the scheduler isolates per-subscription errors safely).
+    if (overdue && validateScheduleDates(schedule.calendarType, nextBillingDate, startDate) === null) {
       try {
         const reanchoredDate = reanchorNextBillingDate(nextBillingDate, schedule, today);
+        const rangeError = validateScheduleDates(schedule.calendarType, reanchoredDate, startDate);
+        if (rangeError) {
+          return c.json(
+            {
+              error: `Re-anchored nextBillingDate is outside the supported range: ${rangeError}`,
+              code: 'VALIDATION_ERROR',
+            },
+            400,
+          );
+        }
         if (reanchoredDate !== nextBillingDate) {
           nextBillingDate = reanchoredDate;
         }
-      } catch {
-        // Invalid legacy dates (e.g. lunar outside supported range) keep their old date; the
-        // scheduler isolates per-subscription errors and will not corrupt other subscriptions.
+      } catch (err) {
+        return c.json(
+          {
+            error: err instanceof Error ? err.message : 'Unable to re-anchor nextBillingDate',
+            code: 'VALIDATION_ERROR',
+          },
+          400,
+        );
       }
     }
   }

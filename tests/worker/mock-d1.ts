@@ -545,6 +545,44 @@ export class MockD1Database implements D1Database {
   }
 
   private execInsert(sql: string, params: unknown[]): number {
+    // Conditional insert used by CAS renew / auto-advance: insert only when an EXISTS subquery
+    // matches (i.e. the preceding conditional UPDATE in the same batch won the race).
+    const conditionalMatch =
+      /^INSERT(?:\s+(OR\s+IGNORE))?\s+INTO\s+(\w+)\s*\(([^)]+)\)\s*SELECT\s+(.+?)\s+WHERE\s+EXISTS\s*\(\s*SELECT\s+1\s+FROM\s+(\w+)\s+WHERE\s+(.+?)\s*\)$/i.exec(
+        sql,
+      );
+    if (conditionalMatch) {
+      const [, orIgnore, tableRaw, colsRaw, valsRaw, existsTableRaw, existsWhereRaw] =
+        conditionalMatch;
+      const table = tableRaw as TableName;
+      const existsTable = existsTableRaw as TableName;
+      const cols = colsRaw.split(',').map((c) => c.trim());
+      const valTokens = splitTopLevelComma(valsRaw);
+      if (cols.length !== valTokens.length) {
+        throw new Error(`Column/value count mismatch in INSERT: ${sql}`);
+      }
+      const paramIdx = { i: 0 };
+      const newRow: Row = {};
+      for (let i = 0; i < cols.length; i++) {
+        newRow[cols[i]] = this.resolveValue(valTokens[i], params, paramIdx);
+      }
+      const existsParams = params.slice(paramIdx.i);
+      const exists = this.store[existsTable].some((row) =>
+        this.evaluateWhere(existsWhereRaw, row, existsParams, { i: 0 }),
+      );
+      if (!exists) return 0;
+      try {
+        validateRowConstraints(table, newRow, this.store);
+      } catch (err) {
+        if (orIgnore && String(err).includes('UNIQUE constraint failed')) {
+          return 0;
+        }
+        throw err;
+      }
+      this.store[table].push(newRow);
+      return 1;
+    }
+
     const match =
       /^INSERT(?:\s+(OR\s+IGNORE))?\s+INTO\s+(\w+)\s*\(([^)]+)\)\s*VALUES\s*\(([^)]+)\)(?:\s+ON\s+CONFLICT\s*\(([^)]+)\)\s+DO\s+UPDATE\s+SET\s+(.+))?$/i.exec(
         sql,

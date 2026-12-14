@@ -195,14 +195,17 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
 
   if (!res.ok) {
-    if (res.status === 401 && !path.startsWith('/api/auth/')) {
-      notifyUnauthorized();
-    }
     const errMsg =
       (json && typeof json.error === 'string' && json.error) ||
       (json && typeof json.message === 'string' && json.message) ||
       `Request failed (${res.status})`;
     const code = json && typeof json.code === 'string' ? json.code : undefined;
+    // Only a real session failure (UNAUTHORIZED) should drop the shell to the login screen.
+    // 401s such as INVALID_PASSWORD (wrong current password on the settings page) or
+    // INVALID_CREDENTIALS (login form) must stay in place and show their own error.
+    if (res.status === 401 && code === 'UNAUTHORIZED' && !path.startsWith('/api/auth/')) {
+      notifyUnauthorized();
+    }
     throw new ApiError(res.status, errMsg, code);
   }
 

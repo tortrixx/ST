@@ -14,7 +14,7 @@ npm install
 # 2. 初始化本地 D1（写入 .wrangler/state 下的本地 SQLite）
 npm run db:migrate:local
 
-# 3. 启动 Worker API + Cron（http://127.0.0.1:8787）
+# 3. 启动 Worker API + 本地 D1（http://127.0.0.1:8787）
 npm run dev:worker
 
 # 4. 新开一个终端启动 Vite 前端（http://localhost:5173，/api 代理到 127.0.0.1:8787）
@@ -47,7 +47,7 @@ npx wrangler d1 migrations apply substracker-db --remote   # 生产（需先配�
 ```
 
 - 当前只有一个迁移 `migrations/0001_init.sql`（8 张表）。新增结构变更时**追加** `0002_xxx.sql`，不要修改已应用的迁移。
-- 本地数据默认存在 `.wrangler/state/v3/d1`；`.wrangler/e2e` 是 E2E 专用隔离库，互不影响。
+- 本地数据默认存在 `.wrangler/state/v3/d1`；`.wrangler/e2e-<port>`（默认 8788 → `.wrangler/e2e-8788`）是 E2E 专用隔离库，互不影响。
 - 重置本地数据：停止 `dev:worker`，删除 `.wrangler/state`（或指定 `--persist-to` 目录），再执行 `npm run db:migrate:local`。
 - 项目没有内置"示例数据"脚本；需要数据时可在界面创建，或从设置页导入 v4 备份 JSON（见 [guide.md](guide.md#备份与恢复)）。
 - 若 `wrangler.toml` 里的 `database_id` 仍是占位值，本地开发不受影响；`--remote` 操作前必须换成真实 ID。
@@ -82,17 +82,17 @@ npx wrangler d1 execute substracker-db --local --command "SELECT status, local_h
 
 | 命令 | 作用 |
 |---|---|
-| `npm run typecheck` | 分别检查前端（`tsconfig.app.json`）与 Worker（`tsconfig.worker.json`） |
+| `npm run typecheck` | 分别检查前端（`tsconfig.app.json`）、Worker（`tsconfig.worker.json`）与 E2E（`tsconfig.e2e.json`，含 `e2e/` 与 `playwright.config.ts`） |
 | `npm test` | Vitest 全量运行：`tests/domain`（日期/农历/计费/提醒/货币）、`tests/worker`（Hono 路由 + 内存 D1 + 调度）、`tests/acceptance`（端到端业务与安全回归） |
 | `npm run build` | Vite 构建 SPA 到 `dist/`（部署时一并上传为静态资源） |
-| `npm run e2e` | Playwright 浏览器 E2E：自动构建、重置 `.wrangler/e2e`、在 `127.0.0.1:8788` 启动隔离 Worker 并跑 `e2e/app.spec.ts`（8 个用例，A–H 全流程） |
-| `npm run e2e:server` | 只启动 E2E 隔离 Worker（构建、重置 `.wrangler/e2e`、监听 8788），不跑测试；一般由 `npm run e2e` 自动调用 |
+| `npm run e2e` | Playwright 浏览器 E2E：自动构建、重置 `.wrangler/e2e-<port>`、在 `127.0.0.1:8788` 启动隔离 Worker 并跑 `e2e/app.spec.ts`（8 个用例，A–H 全流程） |
+| `npm run e2e:server` | 只启动 E2E 隔离 Worker（构建、重置 `.wrangler/e2e-<port>`、监听 8788），不跑测试；一般由 `npm run e2e` 自动调用 |
 | `npm run e2e:headed` / `npm run e2e:report` | 有头调试 / 打开最近的 HTML 报告（`playwright-report/`） |
 | `npm run e2e:install` | 安装 Playwright Chromium 与系统依赖（等价于 CI 的 `npx playwright install --with-deps chromium`；本地默认用 Chrome 可跳过） |
 
-- 当前基线（v4.0.0）：Vitest 13 个文件 / 106 个用例；Playwright 8 个用例（A–H，正常约 45–55 秒）。`npm test` 不依赖真实 D1 或外网：`tests/worker/mock-d1.ts` 提供内存 D1 实现，渠道/汇率相关测试 mock `fetch`，SSRF 测试通过 `tests/worker/dns-fixture.ts` 注入 DoH 解析结果。
-- E2E 只占用 **8788** 端口和 `.wrangler/e2e`，不会碰 5173/8787 的本地数据；本地默认使用已安装的 Chrome（可用 `PW_CHANNEL=chrome|chromium|msedge` 覆盖），CI 用 `npx playwright install --with-deps chromium` 安装 Chromium（本地可用 `npm run e2e:install`）。`E2E_SKIP_BUILD=1` 可复用已有 `dist/`；`E2E_PORT` / `E2E_BASE_URL` 可改端口/地址。
-- 同一时间只跑一个 `npm run e2e`（两个并发会争用 8788 与 `.wrangler/e2e`）。失败视频为 `retain-on-failure`：本地只用 Chrome 时先执行一次 `npx playwright install ffmpeg`（CI 的 Chromium 安装已包含 ffmpeg）。
+- 当前基线（v4.0.0）：Vitest 13 个文件 / 109 个用例；Playwright 8 个用例（A–H，正常约 45–55 秒）。`npm test` 不依赖真实 D1 或外网：`tests/worker/mock-d1.ts` 提供内存 D1 实现，渠道/汇率相关测试 mock `fetch`，SSRF 测试通过 `tests/worker/dns-fixture.ts` 注入 DoH 解析结果。
+- E2E 只占用 **8788** 端口和 `.wrangler/e2e-<port>`，不会碰 5173/8787 的本地数据；本地默认使用已安装的 Chrome（可用 `PW_CHANNEL=chrome|chromium|msedge` 覆盖），CI 用 `npx playwright install --with-deps chromium` 安装 Chromium（本地可用 `npm run e2e:install`）。`E2E_SKIP_BUILD=1` 可复用已有 `dist/`；`E2E_PORT` / `E2E_BASE_URL` 可改端口/地址。
+- 同一时间只跑一个 `npm run e2e`：启动脚本会先探测端口，占用时明确报错退出；持久化目录按端口隔离（默认 `.wrangler/e2e-8788`），`E2E_PORT` 改端口也会自动换库。失败视频为 `retain-on-failure`：本地只用 Chrome 时先执行一次 `npx playwright install ffmpeg`（CI 的 Chromium 安装已包含 ffmpeg）。
 - 测试产物：`playwright-report/`、`test-results/`（失败时的 trace/video/screenshot），不要提交。
 - 项目暂无 ESLint/Prettier 配置；质量门禁是 `typecheck` + `test` + `build` +（UI 改动）`e2e`。
 

@@ -6,7 +6,7 @@ import {
 } from '@/client/api/client';
 import { ChannelIcon } from '@/client/components/ChannelIcon';
 import { ChannelSheet } from '@/client/components/ChannelSheet';
-import { t as translate, useT } from '@/client/i18n';
+import { t as translate, useT, type MessageKey } from '@/client/i18n';
 import { formatChannelLabel } from '@/client/lib/channel-labels';
 import { getErrorMessage } from '@/client/lib/errors';
 import { COMMON_TIMEZONES, CURRENCY_OPTIONS } from '@/client/lib/format';
@@ -25,6 +25,10 @@ export interface SettingsPageProps {
   onSettingsChanged: () => Promise<void>;
 }
 
+type SecurityError =
+  | { kind: 'key'; key: MessageKey }
+  | { kind: 'api'; err: unknown; fallback: MessageKey };
+
 export function SettingsPage({ onSettingsChanged }: SettingsPageProps) {
   const t = useT();
   const [settings, setSettings] = React.useState<SettingsDto | null>(null);
@@ -42,7 +46,7 @@ export function SettingsPage({ onSettingsChanged }: SettingsPageProps) {
   const [currentPassword, setCurrentPassword] = React.useState('');
   const [newPassword, setNewPassword] = React.useState('');
   const [savingSecurity, setSavingSecurity] = React.useState(false);
-  const [securityError, setSecurityError] = React.useState<string | null>(null);
+  const [securityError, setSecurityError] = React.useState<SecurityError | null>(null);
 
   // One-time third-party token
   const [generatedToken, setGeneratedToken] = React.useState<string | null>(null);
@@ -131,15 +135,15 @@ export function SettingsPage({ onSettingsChanged }: SettingsPageProps) {
     e.preventDefault();
     setSecurityError(null);
     if (!adminUsername.trim()) {
-      setSecurityError(t('settings.error.usernameRequired'));
+      setSecurityError({ kind: 'key', key: 'settings.error.usernameRequired' });
       return;
     }
     if (newPassword && newPassword.length < 8) {
-      setSecurityError(t('settings.error.passwordTooShort'));
+      setSecurityError({ kind: 'key', key: 'settings.error.passwordTooShort' });
       return;
     }
     if (newPassword && !currentPassword) {
-      setSecurityError(t('settings.error.currentPasswordRequired'));
+      setSecurityError({ kind: 'key', key: 'settings.error.currentPasswordRequired' });
       return;
     }
     setSavingSecurity(true);
@@ -159,11 +163,22 @@ export function SettingsPage({ onSettingsChanged }: SettingsPageProps) {
       );
       await onSettingsChanged();
     } catch (err) {
-      setSecurityError(getErrorMessage(err, 'settings.error.securityUpdateFailed'));
+      setSecurityError({
+        kind: 'api',
+        err,
+        fallback: 'settings.error.securityUpdateFailed',
+      });
     } finally {
       setSavingSecurity(false);
     }
   }
+
+  // Resolve at render time so a live language switch re-translates an existing error.
+  const securityErrorText = securityError
+    ? securityError.kind === 'key'
+      ? t(securityError.key)
+      : getErrorMessage(securityError.err, securityError.fallback)
+    : null;
 
   async function handleRotateToken() {
     setRotatingToken(true);
@@ -481,7 +496,7 @@ export function SettingsPage({ onSettingsChanged }: SettingsPageProps) {
                 </Field>
               </div>
               {newPassword && <PasswordStrength value={newPassword} />}
-              {securityError && <FieldError role="alert">{securityError}</FieldError>}
+              {securityErrorText && <FieldError role="alert">{securityErrorText}</FieldError>}
 
               <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
                 <Button type="submit" variant="primary" size="sm" disabled={savingSecurity}>

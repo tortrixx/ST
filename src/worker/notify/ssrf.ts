@@ -268,6 +268,14 @@ export class DnsResolutionError extends Error {
   }
 }
 
+/** One record family resolved while the other failed: fail CLOSED so the unknown family cannot hide a private IP. */
+export class DnsPartialResolutionError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'DnsPartialResolutionError';
+  }
+}
+
 export const DOH_ENDPOINT = 'https://cloudflare-dns.com/dns-query';
 const DOH_TIMEOUT_MS = 3_000;
 
@@ -296,6 +304,12 @@ async function queryDoh(hostname: string, type: 'A' | 'AAAA'): Promise<string[]>
   }
   if (!json || typeof json !== 'object') {
     throw new DnsResolutionError('DNS-over-HTTPS returned an unexpected payload');
+  }
+  const dnsStatus = (json as { Status?: unknown }).Status;
+  // Status 0 = NOERROR. NXDOMAIN/SERVFAIL/REFUSED etc. mean the answer is not authoritative:
+  // treat it as a resolver failure so callers fail open instead of silently treating it as "no IPs".
+  if (typeof dnsStatus === 'number' && dnsStatus !== 0) {
+    throw new DnsResolutionError(`DNS-over-HTTPS returned DNS status ${dnsStatus}`);
   }
   const answer = (json as { Answer?: unknown }).Answer;
   if (!Array.isArray(answer)) return [];
@@ -328,7 +342,15 @@ export async function defaultDohResolver(hostname: string): Promise<string[]> {
     }
   }
   if (errorCount === results.length) {
+    // Complete resolver outage: callers fail open (the subsequent fetch would fail anyway).
     throw new DnsResolutionError(`DNS-over-HTTPS resolution failed for "${hostname}"`);
+  }
+  if (errorCount > 0) {
+    // Partial failure (e.g. A timed out while AAAA had no record) must not silently pass: the
+    // missing family could resolve to a private address. Fail closed for safety.
+    throw new DnsPartialResolutionError(
+      `DNS-over-HTTPS could not resolve both A and AAAA for "${hostname}"`,
+    );
   }
   return answers;
 }
@@ -356,7 +378,12 @@ async function validateHostnameResolution(
     answers = await resolver(host);
   } catch (err) {
     if (err instanceof SsrfValidationError) throw err;
-    // Resolver network/protocol failure: fail open (fetch will still fail if DNS is unavailable).
+    if (err instanceof DnsPartialResolutionError) {
+      throw new SsrfValidationError(
+        `${fieldName} hostname "${host}" could not be fully resolved (DNS-over-HTTPS partial failure)`,
+      );
+    }
+    // Complete resolver outage: fail open (fetch will still fail if DNS is unavailable).
     return;
   }
   if (!Array.isArray(answers)) return;
@@ -456,14 +483,28 @@ export async function safeFetchWithRedirects(
       { resolver },
     );
 
-    if (
-      res.status === 303 ||
-      ((res.status === 301 || res.status === 302) && method !== 'GET' && method !== 'HEAD')
-    ) {
+    // Fetch semantics: 303 switches non-GET/HEAD to GET; 301/302 only rewrite POST to GET
+    // (a PUT webhook must keep its method and body when a trailing-slash redirect hits).
+    if (res.status === 303 && method !== 'GET' && method !== 'HEAD') {
       method = 'GET';
       body = undefined;
       headers.delete('content-type');
       headers.delete('content-length');
+    } else if ((res.status === 301 || res.status === 302) && method === 'POST') {
+      method = 'GET';
+      body = undefined;
+      headers.delete('content-type');
+      headers.delete('content-length');
+    }
+
+    // Never forward credentials or custom headers to a different origin after a redirect.
+    if (nextUrl.origin !== currentUrl.origin) {
+      const safeHeaders = new Set(['content-type', 'accept', 'user-agent']);
+      for (const headerName of [...headers.keys()]) {
+        if (!safeHeaders.has(headerName.toLowerCase())) {
+          headers.delete(headerName);
+        }
+      }
     }
 
     try {

@@ -42,11 +42,11 @@
 | 领域单测 | `tests/domain/` | 纯函数：日期/农历、计费/续订/自动推进、提醒、货币；不触网 |
 | Worker 集成 | `tests/worker/` | 用 `mock-d1.ts` 内存 D1 调真实 Hono `app.request`；SSRF 测试用 `dns-fixture.ts` 注入 DoH 结果，不访问外网 |
 | 验收回归 | `tests/acceptance/` | 端到端业务流与安全回归（初始化、CRUD、Cron、SSRF、备份恢复） |
-| 浏览器 E2E | `e2e/` | Playwright 对真实 `wrangler dev` + 构建产物 + 隔离 D1（`:8788`、`.wrangler/e2e`） |
+| 浏览器 E2E | `e2e/` | Playwright 对真实 `wrangler dev` + 构建产物 + 隔离 D1（`:8788`、`.wrangler/e2e-<port>`） |
 
 - 修 bug 时补一条能复现问题的回归测试（通常放 `tests/worker/backend-regressions.test.ts`、`tests/acceptance/*` 或对应领域测试）。
 - 不要在单测里访问真实通知渠道、DoH 或汇率接口；需要时注入 fake/resolver。
-- E2E 不要依赖预置数据（每次重置 `.wrangler/e2e`）；用 role/accessibility name 或 `data-testid` 定位，避免易碎的像素断言；新增交互时同步更新 `e2e/`。
+- E2E 不要依赖预置数据（每次重置 `.wrangler/e2e-<port>`）；用 role/accessibility name 或 `data-testid` 定位，避免易碎的像素断言；新增交互时同步更新 `e2e/`。
 
 ## 代码约定
 

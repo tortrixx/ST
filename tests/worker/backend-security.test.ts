@@ -226,6 +226,41 @@ describe('Backend security regressions: atomic setup, sessions/logout, paginatio
     expect(login.status).toBe(200);
   });
 
+  it('AUTH-01/BE-07: orphan admin_password_hash without setup_completed is repairable via setup', async () => {
+    const db = new MockD1Database();
+    await upsertSettings(
+      db,
+      [
+        ['admin_password_hash', 'pbkdf2_sha256$100000$00$00'],
+        ['admin_username', 'ghost'],
+      ],
+      '2026-01-01T00:00:00.000Z',
+    );
+    const env: Bindings = { DB: db };
+
+    const session = await jsonRequest(env, '/api/auth/session');
+    expect(session.body).toEqual({ authenticated: false, setupRequired: true });
+
+    const setup = await jsonRequest<{ ok: boolean; username: string }>(env, '/api/auth/setup', {
+      method: 'POST',
+      body: { username: 'owner', password: 'password123' },
+    });
+    expect(setup.status).toBe(201);
+    expect(setup.body.username).toBe('owner');
+
+    const map = await getRawSettingsMap(db);
+    expect(map.get('admin_username')).toBe('owner');
+    expect(map.get('setup_completed')).toBe('true');
+    expect(map.get('admin_password_hash')).not.toBe('pbkdf2_sha256$100000$00$00');
+
+    const login = await jsonRequest(env, '/api/auth/login', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '198.51.100.13' },
+      body: { username: 'owner', password: 'password123' },
+    });
+    expect(login.status).toBe(200);
+  });
+
   it('SESSION-01: malformed session cookie yields 401/unauthenticated instead of 500', async () => {
     const db = new MockD1Database();
     const env: Bindings = { DB: db };
@@ -487,7 +522,8 @@ describe('Backend security regressions: atomic setup, sessions/logout, paginatio
       { name: 'subscription category too long', mutate: (b) => (b.subscriptions[0].category = 'c'.repeat(61)) },
       { name: 'subscription notes non-string', mutate: (b) => (b.subscriptions[0].notes = 5) },
       { name: 'null subscription notes', mutate: (b) => (b.subscriptions[0].notes = null) },
-      { name: 'subscription notes too long', mutate: (b) => (b.subscriptions[0].notes = 'n'.repeat(501)) },
+      // New writes are capped at 500, but restore accepts legacy backups up to the old 2000 limit.
+      { name: 'subscription notes too long', mutate: (b) => (b.subscriptions[0].notes = 'n'.repeat(2001)) },
       { name: 'invalid overdueAcknowledgedAt', mutate: (b) => (b.subscriptions[0].overdueAcknowledgedAt = 'soon') },
       { name: 'invalid subscription createdAt', mutate: (b) => (b.subscriptions[0].createdAt = 'bad') },
       { name: 'null subscription createdAt', mutate: (b) => (b.subscriptions[0].createdAt = null) },
@@ -630,6 +666,19 @@ describe('Backend security regressions: atomic setup, sessions/logout, paginatio
       { cookie },
     );
     expect(settings.body).toMatchObject({ timezone: 'UTC', defaultCurrency: 'USD' });
+
+    // Legacy v4.0.0 backups may carry notes up to 2000 chars (new writes cap at 500): still restorable.
+    const legacy = validBackup();
+    legacy.subscriptions[0].id = 'sub-legacy-notes';
+    legacy.subscriptions[0].name = 'Legacy Notes';
+    legacy.subscriptions[0].notes = 'n'.repeat(800);
+    legacy.payments = [];
+    const legacyRes = await jsonRequest(env, '/api/restore', {
+      method: 'POST',
+      cookie,
+      body: { backup: legacy, mode: 'merge' },
+    });
+    expect(legacyRes.status).toBe(200);
   });
 
   it('BACKUP-02: allowEmpty must be the strict boolean true to authorize an empty replace restore', async () => {

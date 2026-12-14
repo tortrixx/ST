@@ -102,7 +102,7 @@
 恢复规则：
 
 - `backup` 必须是 `version: 4` 的对象；`settings` 必填且严格校验（`timezone` 为合法 IANA、`defaultCurrency` 受支持、`digestHour` 为 `null` 或 0–23，非法值直接拒绝而非回退默认）；`subscriptions` 与 `payments` 为数组；`exportedAt`（若提供）必须是合法 ISO 时间戳。
-- 逐条严格校验：ID 唯一（≤128）、名称（1–120）、分类（≤60）、备注（≤500）、状态/策略/日历/周期枚举、`endOfMonth` 布尔、金额非负有限数或 null、币种受支持、日期合法且落在支持范围（公历 1900–2100；农历须可换算）、提醒偏移/逾期间隔范围、所有时间戳为合法 ISO；付款的 `paidAt` 合法、`periodStart/periodEnd` 为合法日期、`kind` 合法、备注 ≤500。所有校验在写库前完成，失败时数据保持不变。
+- 逐条严格校验：ID 唯一（≤128）、名称（1–120）、分类（≤60）、备注（≤2000，兼容旧备份：新写入上限 500）、状态/策略/日历/周期枚举、`endOfMonth` 布尔、金额非负有限数或 null、币种受支持、日期合法且落在支持范围（公历 1900–2100；农历须可换算）、提醒偏移/逾期间隔范围、所有时间戳为合法 ISO；付款的 `paidAt` 合法、`periodStart/periodEnd` 为合法日期、`kind` 合法、备注 ≤500。所有校验在写库前完成，失败时数据保持不变。
 - `mode='replace'`：先删除 `payment_records`、`subscriptions`、`notification_channels`、`reminder_dedupe`，再写入备份中的设置与数据（单个 D1 batch）。**不删除**管理员凭据、`jwt_secret`、第三方令牌哈希、投递日志、调度记录与汇率缓存。且**空订阅列表必须显式 `allowEmpty: true`**：非布尔值返回 400 `VALIDATION_ERROR`；`false`/缺省返回 400 `RESTORE_ERROR`。
 - `mode='merge'`：按 ID upsert；已有同 ID 订阅/付款被覆盖；渠道配置与现有配置合并（备份中缺失或为 `********` 的密钥保留现有值）；未出现在备份里的现有数据保留。
 - 两种模式都会在写入前校验：每个付款的 `subscriptionId` 必须属于"备份中的订阅 ∪ 数据库已有订阅"（`replace` 模式只认备份内订阅），否则 400 `RESTORE_ERROR`。
@@ -133,9 +133,9 @@ curl -X POST https://your-worker.example.com/api/notify \
 - 仅允许 `http`/`https`；拒绝内嵌用户名/密码；拒绝 `localhost`、`*.localhost`、`*.local`、`*.internal`、`metadata.google.internal`；拒绝整数/十六进制/八进制混淆的 IPv4 主机名。
 - 阻止的 IPv4：`0.0.0.0/8`、`10/8`、`100.64/10`、`127/8`、`169.254/16`、`172.16/12`、`192.0.0/24`、`192.0.2/24`、`192.168/16`、`198.18/15`、`198.51.100/24`、`203.0.113/24`、`224/4` 及以上保留段。
 - 阻止的 IPv6：`::`、`::1` 及 `::/96` 中内嵌私网 IPv4 的地址、`100::/64`、`fc00::/7`、`fe80::/10`、`fec0::/10`、`ff00::/8`、`::ffff:0:0/96`、`::ffff:0:0:0/96`、`64:ff9b::/96`、`64:ff9b:1::/48`、`2002::/16`、`2001::/32`（NAT64/6to4/Teredo 中内嵌的私网 IPv4 同样拦截）。
-- 非字面量主机名通过 Cloudflare DoH（`https://cloudflare-dns.com/dns-query`，A + AAAA，3s 超时）解析，任一解析结果是私网/保留地址即拒绝。解析器网络/协议失败时 **fail-open**（不因 DNS 服务不可用阻断通知）。
+- 非字面量主机名通过 Cloudflare DoH（`https://cloudflare-dns.com/dns-query`，A + AAAA，3s 超时）解析，任一解析结果是私网/保留地址即拒绝。仅 A 或仅 AAAA 某一记录族失败时 **fail-closed**（无法排除另一族指向私网）；A 与 AAAA 两个查询都失败（解析器整体不可用）时才 **fail-open**（不因 DNS 服务不可用阻断通知）。
 - 实际发送用 `safeFetchWithRedirects`：`redirect: 'manual'`，最多 3 跳，每一跳的 `Location` 都重新做完整校验（含 DoH）；303 及 POST 的 301/302 按浏览器语义改为 GET，307/308 保留方法与请求体；总超时 10s。响应体最多读取 16KB。
-- 残余风险：校验与真正连接之间存在 DNS 重绑定窗口（未做 IP pinning）；DoH 解析结果可能与 Worker 实际使用的解析器不同；DoH 故障时 fail-open。详见 [deployment.md](deployment.md#安全加固与已知限制)。
+- 残余风险：校验与真正连接之间存在 DNS 重绑定窗口（未做 IP pinning）；DoH 解析结果可能与 Worker 实际使用的解析器不同；DoH 部分失败 fail-closed、全部失败 fail-open。详见 [deployment.md](deployment.md#安全加固与已知限制)。
 
 **脱敏（`src/worker/notify/channel.ts`）**
 

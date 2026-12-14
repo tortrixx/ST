@@ -210,6 +210,8 @@ export class DataTable {
       this.tbody.innerHTML = `<tr class="dt__empty"><td colspan="${span}"><div class="dt__empty-in">${e.icon || ""}
         <span class="dt__empty-title">${e.title}</span>${e.sub ? `<span class="dt__empty-sub">${e.sub}</span>` : ""}${e.action || ""}</div></td></tr>`;
       this.el.querySelector(".dt__clip").removeAttribute("aria-busy");
+      // Empty-state actions (e.g. "Clear filters") need the same wiring as row actions.
+      this.o.onRender?.(this.tbody);
     } else {
       this.tbody.innerHTML = this.pageRows.map(r => {
         const id = this.o.rowId(r);
@@ -244,6 +246,11 @@ export class DataTable {
     const from = total ? this.page * pageSize + 1 : 0, to = Math.min(total, (this.page + 1) * pageSize);
     this.el.querySelector(".dt__summary").innerHTML = this.o.summary ? this.o.summary(view, from, to)
       : esc(t("fabric.table.summary", { from, to, total }));
+    // Keep pager/step/aria labels in the active language even when the pager buttons are reused.
+    const pagerEl = this.el.querySelector(".dt__pager");
+    pagerEl.setAttribute("aria-label", t("fabric.table.pages"));
+    pagerEl.querySelector('[data-step="-1"]')?.setAttribute("aria-label", t("fabric.table.previousPage"));
+    pagerEl.querySelector('[data-step="1"]')?.setAttribute("aria-label", t("fabric.table.nextPage"));
     // page numbers (rebuilt only when how many there are changes)
     if (this.pages.childElementCount - 1 !== this.pageCount) {
       this.pages.querySelectorAll(".dt__page").forEach(b => b.remove());
@@ -252,7 +259,11 @@ export class DataTable {
       this.pillPlaced = false;
     }
     const btns = [...this.pages.querySelectorAll(".dt__page")];
-    btns.forEach((b, i) => i === this.page ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
+    btns.forEach((b, i) => {
+      b.setAttribute("aria-label", t("fabric.table.page", { page: i + 1 }));
+      if (i === this.page) b.setAttribute("aria-current", "page");
+      else b.removeAttribute("aria-current");
+    });
     const cur = btns[this.page];
     if (this.pill && cur) {
       // the first placing (or one the reader can't see yet) jumps; after that it slides

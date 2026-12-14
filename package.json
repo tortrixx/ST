@@ -10,7 +10,7 @@
     "dev": "vite",
     "dev:worker": "wrangler dev --local",
     "build": "vite build",
-    "typecheck": "tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.worker.json",
+    "typecheck": "tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.worker.json && tsc --noEmit -p tsconfig.e2e.json",
     "test": "vitest run",
     "test:watch": "vitest",
     "db:migrate:local": "wrangler d1 migrations apply substracker-db --local",
@@ -29,6 +29,7 @@
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20250214.0",
     "@playwright/test": "^1.57.0",
+    "@types/node": "^22.20.8",
     "@types/react": "^19.0.10",
     "@types/react-dom": "^19.0.4",
     "@vitejs/plugin-react": "^4.3.4",

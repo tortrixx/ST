@@ -190,7 +190,12 @@ export function AnalyticsPage({ dashboard, subscriptions, theme }: AnalyticsPage
   // Category MRR breakdown
   const categoryChart = React.useMemo(() => {
     const rows = (dashboard?.categoryBreakdown ?? []).filter((c) => c.mrrNormalized > 0);
-    const sorted = [...rows].sort((a, b) => b.mrrNormalized - a.mrrNormalized).slice(0, 10);
+    // Narrow screens cannot fit more than ~5 x-pills without collisions; the table below still
+    // lists every category, so the chart shows the top spend categories only there.
+    const maxBars = viewportWidth <= 640 ? 5 : 10;
+    const sorted = [...rows]
+      .sort((a, b) => b.mrrNormalized - a.mrrNormalized)
+      .slice(0, maxBars);
     const slotWidth = estimateCategoryPlotWidth(viewportWidth) / Math.max(1, sorted.length);
     const maxLabelWidth = slotWidth - BAR_PILL_GAP_PX;
     return {

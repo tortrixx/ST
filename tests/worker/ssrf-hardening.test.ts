@@ -172,6 +172,20 @@ describe('SSRF hardening: IPv6 ranges, DNS-over-HTTPS, redirects, body caps, red
     });
     await expect(validateExternalUrlAsync('https://half.example/hook')).rejects.toThrow(SsrfValidationError);
 
+    // Public A, AAAA resolver failure -> fail CLOSED (partial resolution cannot rule out a private AAAA).
+    fetchSpy.mockReset();
+    fetchSpy.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes('type=A&') || url.endsWith('type=A')) {
+        return new Response(
+          JSON.stringify({ Answer: [{ type: 1, data: '93.184.216.34' }] }),
+          { status: 200 },
+        );
+      }
+      throw new Error('AAAA lookup failed');
+    });
+    await expect(validateExternalUrlAsync('https://partial.example/hook')).rejects.toThrow(SsrfValidationError);
+
     // Both DoH queries reject (network error) -> fail open.
     fetchSpy.mockReset();
     fetchSpy.mockRejectedValue(new Error('network down'));
@@ -278,6 +292,61 @@ describe('SSRF hardening: IPv6 ranges, DNS-over-HTTPS, redirects, body caps, red
       { method: 'POST', body: JSON.stringify({ keep: true }) },
       { method: 'POST', body: JSON.stringify({ keep: true }) },
     ]);
+
+    // 5b. 301/302 must not rewrite PUT to GET or drop its body.
+    const putCalls: Array<{ method: string; body: unknown }> = [];
+    fetchMock.mockReset();
+    fetchMock.mockImplementation(async (_input, init) => {
+      putCalls.push({ method: String(init?.method ?? 'GET'), body: init?.body });
+      if (putCalls.length === 1) {
+        return new Response(null, { status: 301, headers: { Location: '/moved' } });
+      }
+      return new Response('ok', { status: 200 });
+    });
+    await safeFetchWithRedirects('https://public.example/start', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ keep: 'put-body' }),
+    });
+    expect(putCalls).toEqual([
+      { method: 'PUT', body: JSON.stringify({ keep: 'put-body' }) },
+      { method: 'PUT', body: JSON.stringify({ keep: 'put-body' }) },
+    ]);
+
+    // 5c. Cross-origin redirects never forward credentials or custom headers (body/method kept on 307).
+    const crossReqs: Array<{ url: string; authorization: string | null; apiKey: string | null; contentType: string | null; body: unknown }> = [];
+    fetchMock.mockReset();
+    fetchMock.mockImplementation(async (input, init) => {
+      const headers = new Headers(init?.headers);
+      crossReqs.push({
+        url: String(input),
+        authorization: headers.get('authorization'),
+        apiKey: headers.get('x-api-key'),
+        contentType: headers.get('content-type'),
+        body: init?.body,
+      });
+      if (crossReqs.length === 1) {
+        return new Response(null, { status: 307, headers: { Location: 'https://other.example/final' } });
+      }
+      return new Response('ok', { status: 200 });
+    });
+    await safeFetchWithRedirects('https://public.example/start', {
+      method: 'PUT',
+      headers: {
+        Authorization: 'Bearer super-secret-token',
+        'X-Api-Key': 'custom-secret-key',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ a: 1 }),
+    });
+    expect(crossReqs).toHaveLength(2);
+    expect(crossReqs[1]).toMatchObject({
+      url: 'https://other.example/final',
+      authorization: null,
+      apiKey: null,
+      contentType: 'application/json',
+      body: JSON.stringify({ a: 1 }),
+    });
 
     // 6. 303 always converts to GET.
     const methods: string[] = [];

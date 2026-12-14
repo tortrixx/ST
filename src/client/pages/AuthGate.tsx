@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { api, type AuthSession } from '@/client/api/client';
 import { LanguageSwitch } from '@/client/components/LanguageSwitch';
-import { useT } from '@/client/i18n';
+import { useT, type MessageKey } from '@/client/i18n';
 import { getErrorMessage } from '@/client/lib/errors';
 import { COMMON_TIMEZONES, CURRENCY_OPTIONS } from '@/client/lib/format';
 import { Button } from '@/components/fabricui/button';
@@ -15,6 +15,10 @@ export interface AuthGateProps {
   onToggleTheme: () => void;
   onAuthenticated: () => Promise<void> | void;
 }
+
+type AuthError =
+  | { kind: 'key'; key: MessageKey }
+  | { kind: 'api'; err: unknown; fallback: MessageKey };
 
 export function AuthGate({ session, theme, onToggleTheme, onAuthenticated }: AuthGateProps) {
   const t = useT();
@@ -41,7 +45,7 @@ export function AuthGate({ session, theme, onToggleTheme, onAuthenticated }: Aut
   const [timezone, setTimezone] = React.useState(detectedTz);
   const [defaultCurrency, setDefaultCurrency] = React.useState('CNY');
   const [submitting, setSubmitting] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
+  const [error, setError] = React.useState<AuthError | null>(null);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -49,20 +53,20 @@ export function AuthGate({ session, theme, onToggleTheme, onAuthenticated }: Aut
 
     const trimmedUser = username.trim();
     if (!trimmedUser) {
-      setError(t('auth.error.usernameRequired'));
+      setError({ kind: 'key', key: 'auth.error.usernameRequired' });
       return;
     }
     if (!password) {
-      setError(t('auth.error.passwordRequired'));
+      setError({ kind: 'key', key: 'auth.error.passwordRequired' });
       return;
     }
     if (isSetup) {
       if (password.length < 8) {
-        setError(t('auth.error.passwordTooShort'));
+        setError({ kind: 'key', key: 'auth.error.passwordTooShort' });
         return;
       }
       if (password !== confirmPassword) {
-        setError(t('auth.error.passwordMismatch'));
+        setError({ kind: 'key', key: 'auth.error.passwordMismatch' });
         return;
       }
     }
@@ -85,11 +89,18 @@ export function AuthGate({ session, theme, onToggleTheme, onAuthenticated }: Aut
       }
       await onAuthenticated();
     } catch (err) {
-      setError(getErrorMessage(err, 'auth.error.failed'));
+      setError({ kind: 'api', err, fallback: 'auth.error.failed' });
     } finally {
       setSubmitting(false);
     }
   }
+
+  // Resolve at render time so switching languages re-translates an existing error.
+  const errorText = error
+    ? error.kind === 'key'
+      ? t(error.key)
+      : getErrorMessage(error.err, error.fallback)
+    : null;
 
   return (
     <div className="st-auth-page">
@@ -118,7 +129,7 @@ export function AuthGate({ session, theme, onToggleTheme, onAuthenticated }: Aut
           </p>
         </div>
 
-        <form className="st-form-stack" onSubmit={handleSubmit}>
+        <form className="st-form-stack" onSubmit={handleSubmit} noValidate>
           <Field>
             <FieldLabel>{t('auth.field.username')}</FieldLabel>
             <Input
@@ -187,7 +198,7 @@ export function AuthGate({ session, theme, onToggleTheme, onAuthenticated }: Aut
             </>
           )}
 
-          {error && <FieldError role="alert">{error}</FieldError>}
+          {errorText && <FieldError role="alert">{errorText}</FieldError>}
 
           <Button type="submit" variant="primary" size="lg" disabled={submitting}>
             {submitting

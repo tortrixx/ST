@@ -597,6 +597,82 @@ describe('Backend behavior regressions: scheduler isolation, CAS, re-anchor, pai
     expect(missing.status).toBe('not_found');
   });
 
+  it('BE-01: renew batch is atomic — a failing payment insert rolls the date CAS back', async () => {
+    const db = new MockD1Database();
+    const seedPayment = {
+      id: 'pay-dup',
+      subscriptionId: 'sub-atomic-renew',
+      paidAt: '2026-04-20T04:00:00.000Z',
+      amount: 10,
+      currency: 'CNY',
+      kind: 'initial' as const,
+      periodStart: '2026-04-20',
+      periodEnd: '2026-05-20',
+      note: '',
+      createdAt: '2026-04-20T04:00:00.000Z',
+    };
+    await createSubscription(
+      db,
+      makeSub({ id: 'sub-atomic-renew', renewalPolicy: 'manual_renew', nextBillingDate: '2026-05-20' }),
+      seedPayment,
+    );
+
+    // Reuse the same payment primary key so the second statement of the batch fails.
+    await expect(
+      renewSubscriptionInDb(
+        db,
+        'sub-atomic-renew',
+        '2026-05-20',
+        '2026-06-20',
+        '2026-05-20T01:00:00.000Z',
+        {
+          ...seedPayment,
+          id: 'pay-dup',
+          kind: 'manual',
+          periodStart: '2026-05-20',
+          periodEnd: '2026-06-20',
+          createdAt: '2026-05-20T01:00:00.000Z',
+        },
+      ),
+    ).rejects.toThrow();
+
+    // Neither half of the batch persisted: date unchanged and only the seeded payment exists.
+    expect((await getSubscriptionById(db, 'sub-atomic-renew'))?.nextBillingDate).toBe('2026-05-20');
+    expect(await listPaymentsBySubscription(db, 'sub-atomic-renew')).toHaveLength(1);
+  });
+
+  it('BE-03: re-anchoring on resume rejects a resulting date outside 1900–2100', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-05-10T01:00:00.000Z'));
+    const db = new MockD1Database();
+    const env: Bindings = { DB: db };
+    const { cookie } = await setupAdmin(env, { timezone: 'Asia/Shanghai', digestHour: 9 });
+
+    const createRes = await jsonRequest<{ subscription: { id: string } }>(env, '/api/subscriptions', {
+      method: 'POST',
+      cookie,
+      body: {
+        name: 'Huge Interval',
+        status: 'paused',
+        renewalPolicy: 'auto_advance',
+        nextBillingDate: '2020-01-01',
+        intervalValue: 1000,
+        intervalUnit: 'year',
+      },
+    });
+    expect(createRes.status).toBe(201);
+    const subId = createRes.body.subscription.id;
+
+    const patch = await jsonRequest<{ code?: string; error?: string }>(
+      env,
+      `/api/subscriptions/${subId}`,
+      { method: 'PATCH', cookie, body: { status: 'active' } },
+    );
+    expect(patch.status).toBe(400);
+    expect(patch.body.code).toBe('VALIDATION_ERROR');
+    expect((await getSubscriptionById(db, subId))?.nextBillingDate).toBe('2020-01-01');
+  });
+
   it('validates lunar/solar date ranges at write time (create, PATCH, renew)', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-05-10T01:00:00.000Z'));

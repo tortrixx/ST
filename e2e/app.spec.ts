@@ -4,7 +4,7 @@ import fs from 'node:fs';
 /**
  * SubsTracker v4 browser E2E — runs against a real `wrangler dev` worker on
  * 127.0.0.1:8788 serving the built ./dist SPA, the real API and a fresh local
- * D1 database (`.wrangler/e2e`). See playwright.config.ts + scripts/e2e-server.mjs.
+ * D1 database (`.wrangler/e2e-<port>`). See playwright.config.ts + scripts/e2e-server.mjs.
  *
  * The suite is an ordered, single-worker (workers: 1) journey through the app:
  *   A. first-run setup (EN -> ZH -> EN, admin creation, empty Overview)
@@ -741,6 +741,17 @@ test.describe('authenticated app', () => {
     await expect(webhookCard).toContainText('Enabled');
     await expect(webhookCard).toContainText('1/2 secret(s) set');
 
+    // Wrong current password: inline error, session must NOT be dropped to the login screen.
+    const securityPanel = page.locator('section').filter({ hasText: 'Security & API Token' }).first();
+    const securityPasswords = securityPanel.locator('input[type="password"]');
+    await securityPasswords.nth(0).fill('WrongCurrent123!');
+    await securityPasswords.nth(1).fill('BrandNewPass123!');
+    await securityPanel.getByRole('button', { name: 'Update credentials' }).click();
+    await expect(securityPanel.getByRole('alert')).toContainText('Current password is incorrect');
+    await expect(page.locator('.st-topbar')).toBeVisible();
+    await expect(page.locator('.st-auth-card')).toHaveCount(0);
+    await expect(h1).toHaveText('Settings');
+
     // --- Backup export downloads a JSON file (secrets excluded) ---
     const downloadPromise = page.waitForEvent('download');
     await page.getByRole('button', { name: 'Export JSON backup' }).click();
@@ -877,8 +888,12 @@ test.describe('authenticated app', () => {
     expect(dayAria).toMatch(/星期|周/);
     await expect(cal.getByRole('button', { name: '下个月' })).toBeVisible();
     await expect(cal.getByRole('button', { name: '上个月' })).toBeVisible();
-    await dialog.locator('.cal__trigger').first().click(); // close the calendar
+    // Presets keep working after the live EN -> 中文 switch (listener not lost on re-render).
+    const dateTrigger = dialog.locator('.cal__trigger').first();
+    const dateBefore = await dateTrigger.innerText();
+    await cal.locator('.cal__preset').filter({ hasText: '明天' }).click();
     await expect(cal).not.toHaveAttribute('data-open', '');
+    await expect(dateTrigger).not.toHaveText(dateBefore);
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
 
@@ -1069,6 +1084,11 @@ test.describe('authenticated app', () => {
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Sign in to SubsTracker');
     await expect(page.getByTestId('new-subscription-btn')).toHaveCount(0);
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+
+    // Empty password is handled by localized inline validation (form is noValidate).
+    await page.locator('button[type="submit"]').click();
+    await expect(page.getByRole('alert')).toContainText('Password is required.');
+    await expect(usernameInput).toBeVisible();
 
     // Logout revokes existing sessions: the old cookie is rejected at the API.
     const oldCookieHeader = { Cookie: `${SESSION_COOKIE}=${oldCookie!.value}` };

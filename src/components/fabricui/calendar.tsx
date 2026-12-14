@@ -158,7 +158,7 @@ export function Calendar(props: CalendarProps) {
               {presets && presets.length > 0 && (
                 <div className="cal__presets">
                   {presets.map(p => (
-                    <button key={p.label} className="cal__preset" type="button" data-preset={p.days}>{p.label}</button>
+                    <button key={p.days} className="cal__preset" type="button" data-preset={p.days}>{p.label}</button>
                   ))}
                 </div>
               )}

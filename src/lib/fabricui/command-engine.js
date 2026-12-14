@@ -89,7 +89,7 @@ export class CommandMenu {
     document.addEventListener("keydown", e => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         // Never open the palette on top of an open modal dialog: it would be inert/behind it.
-        if (!this.isOpen && document.querySelector("dialog[open]")) return;
+        if (!this.isOpen && document.querySelector("dialog[open], .dlg[data-open], .sheet[data-open]")) return;
         e.preventDefault();
         if (this.isOpen) this.close(); else this.open();
         return;

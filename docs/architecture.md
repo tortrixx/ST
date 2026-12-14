@@ -118,6 +118,6 @@ flowchart LR
 - **初始化**：`setup_completed='true'` **且**存在 `admin_password_hash` 才算完成；`/api/auth/setup` 用单个 D1 batch + `INSERT OR IGNORE` 做原子抢占，并发 setup 只有一个 201，其余 409。`BOOTSTRAP_ADMIN_PASSWORD` 仅在 setup 未完成时生效。
 - **CSRF / 浏览器边界**：不安全方法校验 `Origin` 同源（若携带）与 `Content-Type: application/json`（若声明）；不返回 CORS 头；Cookie `SameSite=Lax`。非浏览器客户端（curl、第三方 Bearer 调用）可不带 `Origin`。
 - **密钥**：渠道密钥写入只入、读取只返回 `********` 与 `hasSecret` 布尔；留空或提交掩码不会覆盖旧值，只有显式 `clearSecrets` 才清除。第三方令牌只显示一次，D1 只存 SHA-256 哈希，比较使用常量时间。响应摘录与错误信息经 `redactSecrets`（显式密钥及 URL 编码/JSON 转义变体、URL 查询参数值、常见 token 模式）脱敏并截断（响应最多读 16KB、摘录 240 字符）。
-- **SSRF**：渠道 URL 字段在保存/恢复时做同步校验 + Cloudflare DNS-over-HTTPS（A/AAAA）解析检查；实际请求使用手动跟随重定向（最多 3 跳，逐跳校验并解析），禁止内网/回环/链路本地/保留地址、`localhost`/`.local`/`.internal`、内嵌凭据、非 http(s)；请求 10s 超时。DoH 解析器网络故障时 fail-open（见 [deployment.md](deployment.md#安全加固与已知限制) 的残余风险）。
+- **SSRF**：渠道 URL 字段在保存/恢复时做同步校验 + Cloudflare DNS-over-HTTPS（A/AAAA）解析检查；实际请求使用手动跟随重定向（最多 3 跳，逐跳校验并解析），禁止内网/回环/链路本地/保留地址、`localhost`/`.local`/`.internal`、内嵌凭据、非 http(s)；请求 10s 超时。DoH 仅一记录族失败时 fail-closed，A/AAAA 全部失败时 fail-open（见 [deployment.md](deployment.md#安全加固与已知限制) 的残余风险）。
 - **限流**：登录 60 次 / 5 分钟 / IP，`/api/notify` 120 次 / 分钟 / IP（优先 `cf-connecting-ip`，本地/无该头时退回 `x-forwarded-for` 首跳或 `unknown`），进程内滑动窗口，**仅按 isolate 生效**，是尽力而为的减速带。
 - **边界**：单管理员、无多用户/RBAC；无 CORS；无 CSP/HSTS 自定义响应头；渠道密钥以明文存于 D1（发送时需要），备份可选择是否包含。

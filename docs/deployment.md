@@ -92,7 +92,7 @@ npx wrangler d1 execute substracker-db --remote --command \
 
 - **`ci.yml`**：触发条件 `pull_request` 以及 push 到 `main`、`feat/**`；`permissions: contents: read`，同分支并发时取消旧运行。两个 Node 22 job，不需要任何 secrets：
   - `quality`：`npm ci` → `npm run typecheck` → `npm test` → `npm run build`，并上传 `dist/` artifact（保留 7 天）。
-  - `e2e`：缓存 Playwright 浏览器 → `npx playwright install --with-deps chromium` → `npm run build` → `CI=true E2E_SKIP_BUILD=1 npm run e2e`（隔离 8788 / `.wrangler/e2e`）；失败时上传 `playwright-report/` 与 `test-results/`（保留 14 天）。
+  - `e2e`：缓存 Playwright 浏览器 → `npx playwright install --with-deps chromium` → `npm run build` → `CI=true E2E_SKIP_BUILD=1 npm run e2e`（隔离 8788 / `.wrangler/e2e-<port>`）；失败时上传 `playwright-report/` 与 `test-results/`（保留 14 天）。
 - **`deploy.yml`**：仅手动 `workflow_dispatch`（**不会**在 push/PR 触发）；`environment: production`（建议配置 required reviewers）；输入 `run_migrations`（默认 `true`）。步骤：checkout → Node 22 `npm ci` → typecheck → test → build → 校验 secrets → 用 `D1_DATABASE_ID` 替换 runner 上的 `wrangler.toml` 占位值 →（`run_migrations=true` 时）`d1 migrations apply substracker-db --remote` → `cloudflare/wrangler-action@v3` 执行 `deploy`。必需 secrets：`CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID`、`D1_DATABASE_ID`。若关闭 `run_migrations`，请自行确保远程 D1 已迁移。
 
 PR 模板（含测试、浏览器、i18n、文档、安全检查项）与 Issue 模板在 `.github/`。CI 配置变更时请同步更新本节。
@@ -105,7 +105,7 @@ PR 模板（含测试、浏览器、i18n、文档、安全检查项）与 Issue 
 
 - **单管理员**：无多用户、RBAC、2FA、登录审计；无密码找回/邮箱验证，忘记密码需按上面的 Runbook 重置；`BOOTSTRAP_ADMIN_PASSWORD` 是引导凭据，初始化后应删除。
 - **限流是尽力而为**：登录 60 次/5 分钟/IP（含成功登录，无按账号锁定）、通知 120 次/分钟/IP 只存在单个 Worker isolate 的内存中，不同 isolate/冷启动不共享，不能替代 WAF；setup 与其他端点不限流。IP 优先取 `cf-connecting-ip`；缺失时退回 `x-forwarded-for` 首跳，再缺失记为 `unknown`（本地开发时可能所有请求共享一个桶）。
-- **SSRF 残余风险**：DoH 校验与实际 TCP 连接之间存在 DNS 重绑定窗口（未做 IP 固定）；DoH 解析器故障时 fail-open；DoH 结果与 Worker 实际解析器可能不一致。若渠道 URL 面向不可信输入，请额外在网络层限制出口或使用固定可信主机。
+- **SSRF 残余风险**：DoH 校验与实际 TCP 连接之间存在 DNS 重绑定窗口（未做 IP 固定）；DoH 仅一记录族失败时 fail-closed、A/AAAA 全部失败时 fail-open；DoH 结果与 Worker 实际解析器可能不一致。若渠道 URL 面向不可信输入，请额外在网络层限制出口或使用固定可信主机。
 - **渠道密钥明文存储**：D1 需要保存明文才能发送；API 只返回掩码，但拥有 D1 或备份访问权的人可读取。导出备份勾选"包含密钥"时请按机密文件处理。
 - **Cookie/浏览器防护**：应用自身未设置 CSP、HSTS、`X-Frame-Options`；Worker 默认 HTTPS，但如需更严格策略可在 Cloudflare 侧注入响应头。
 - **Cron 粒度与提醒语义**：最小 1 小时；提醒为尽力而为的"至少一次"（去重键仅在至少一个渠道成功后写入）；渠道失败不会自动跨天重试；逾期重复提醒按小时桶（`floor(epochHour / repeatHours)`），不是精确间隔。

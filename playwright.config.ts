@@ -4,7 +4,7 @@ import { defineConfig, devices } from '@playwright/test';
  * Browser E2E config for SubsTracker v4.
  *
  * Runs against a real `wrangler dev` worker on 127.0.0.1:8788 serving the built
- * ./dist SPA plus the real API and a fresh local D1 database (`.wrangler/e2e`).
+ * ./dist SPA plus the real API and a fresh local D1 database (`.wrangler/e2e-<port>`).
  *
  * Browser selection:
  * - Local (non-CI): uses installed Google Chrome (`channel: 'chrome'`) because

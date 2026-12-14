@@ -42,7 +42,7 @@ React 19 + Vite 前端，Hono + Cloudflare Worker 后端，数据存 Cloudflare 
 ```bash
 npm install                    # 1. 安装依赖
 npm run db:migrate:local       # 2. 初始化本地 D1
-npm run dev:worker             # 3. 启动 Worker API + Cron（127.0.0.1:8787）
+npm run dev:worker             # 3. 启动 Worker API + 本地 D1（127.0.0.1:8787）
 npm run dev                    # 4. 另开终端启动 Vite（http://localhost:5173）
 ```
 
@@ -53,12 +53,12 @@ npm run dev                    # 4. 另开终端启动 Vite（http://localhost:5
 | 脚本 | 说明 |
 |---|---|
 | `npm run dev` | Vite 前端（`/api` 代理到 `127.0.0.1:8787`） |
-| `npm run dev:worker` | 本地 Worker（API + D1 + Cron 环境） |
+| `npm run dev:worker` | 本地 Worker（API + 本地 D1；本地 Cron 触发见开发文档） |
 | `npm run db:migrate:local` | 应用 D1 迁移到本地数据库 |
 | `npm run build` | 构建 SPA 到 `dist/`（部署时作为静态资源上传） |
-| `npm run typecheck` | 前端 + Worker TypeScript 检查 |
+| `npm run typecheck` | 前端 + Worker + E2E（Playwright）TypeScript 检查 |
 | `npm test` | Vitest：领域单测、Worker 路由/调度（内存 D1）、端到端验收回归 |
-| `npm run e2e` | Playwright 浏览器 E2E：自动构建并在 `127.0.0.1:8788` 启动隔离 Worker（独立 `.wrangler/e2e` 数据库） |
+| `npm run e2e` | Playwright 浏览器 E2E：自动构建并在 `127.0.0.1:8788` 启动隔离 Worker（独立 `.wrangler/e2e-<port>` 数据库） |
 | `npm run e2e:headed` / `npm run e2e:report` | 有头调试 / 打开 HTML 报告 |
 | `npm run e2e:server` / `npm run e2e:install` | 构建并启动 E2E 隔离 Worker（通常由 `e2e` 自动拉起）/ 安装 Playwright Chromium（CI 用；本地 Chrome 可跳过） |
 
@@ -89,7 +89,7 @@ flowchart LR
 
 - 单管理员、无多用户/角色；无"忘记密码"在线入口（需按部署文档重置）。
 - 会话是 24h `HttpOnly; SameSite=Lax` JWT Cookie（HTTPS 下加 `Secure`）；登出/改密轮换签名密钥。写请求校验同源 `Origin` 与 JSON `Content-Type`，不开放 CORS。
-- 渠道 URL 做 SSRF 校验（私网/回环/保留地址、IPv4 混淆、IPv6 转换地址、DoH 解析、逐跳重定向，最多 3 跳）；**残余风险**：DNS 重绑定窗口未做 IP 固定，DoH 故障时 fail-open。
+- 渠道 URL 做 SSRF 校验（私网/回环/保留地址、IPv4 混淆、IPv6 转换地址、DoH 解析、逐跳重定向，最多 3 跳）；**残余风险**：DNS 重绑定窗口未做 IP 固定，DoH 部分失败 fail-closed、整体故障 fail-open。
 - 渠道密钥在 D1 中明文保存（发送时需要），API 读取时掩码；导出备份默认不含密钥，选择包含时请妥善保管文件。
 - 登录（60 次/5 分钟/IP）与 `/api/notify`（120 次/分钟/IP）限流是 **isolate 内内存计数**，只是减速带，不是强防刷；可叠加 Cloudflare WAF / Access。
 - 提醒是尽力而为的"至少一次"语义；Cron 最小粒度 1 小时；日志自动清理（30 天 / 最近 1000 条投递、500 次运行）。

@@ -376,6 +376,27 @@ interface AtomicSetupParams {
  * state with missing keys gets repaired.
  */
 async function atomicSetupBatch(db: D1Database, params: AtomicSetupParams): Promise<boolean> {
+  // Repair a broken partial state: a password hash exists but `setup_completed` was never written
+  // (e.g. an interrupted/legacy write). There is no usable account marker in that state, so let
+  // this setup overwrite the orphaned credentials instead of locking the administrator out.
+  const existing = await getRawSettingsMap(db);
+  if (existing.has('admin_password_hash') && existing.get('setup_completed') !== 'true') {
+    const upsert = db.prepare(
+      'INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at',
+    );
+    const entries: Array<[string, string]> = [
+      ['admin_password_hash', params.passwordHash],
+      ['admin_username', params.username],
+      ['jwt_secret', params.jwtSecret],
+      ['timezone', params.timezone],
+      ['digest_hour', params.digestHour === null ? 'null' : String(params.digestHour)],
+      ['default_currency', params.defaultCurrency],
+      ['setup_completed', 'true'],
+    ];
+    await db.batch(entries.map(([key, value]) => upsert.bind(key, value, params.nowIso)));
+    return true;
+  }
+
   const insertIgnore = db.prepare(
     'INSERT OR IGNORE INTO app_settings (key, value, updated_at) VALUES (?, ?, ?)',
   );
@@ -605,25 +626,25 @@ export async function renewSubscriptionInDb(
   updatedAt: string,
   payment: PaymentRecord,
 ): Promise<RenewInDbResult> {
-  const res = await db
+  // One atomic batch: the CAS UPDATE and the payment INSERT both commit or neither does.
+  // The payment is inserted via INSERT ... SELECT ... WHERE EXISTS, conditioned on the
+  // subscription now carrying OUR new date + updated_at, so a losing CAS can never leave a
+  // phantom payment behind.
+  const updateStmt = db
     .prepare(
       "UPDATE subscriptions SET next_billing_date = ?, overdue_acknowledged_at = NULL, updated_at = ? WHERE id = ? AND next_billing_date = ? AND status = 'active'",
     )
-    .bind(nextBillingDate, updatedAt, id, expectedNextBillingDate)
-    .run();
-
-  if ((res.meta?.changes ?? 0) === 0) {
-    const current = await getSubscriptionById(db, id);
-    if (!current) return { status: 'not_found' };
-    if (current.status !== 'active') return { status: 'not_active' };
-    return { status: 'conflict' };
-  }
-
-  await db
+    .bind(nextBillingDate, updatedAt, id, expectedNextBillingDate);
+  const insertPaymentStmt = db
     .prepare(
       `INSERT INTO payment_records (
         id, subscription_id, paid_at, amount, currency, kind, period_start, period_end, note, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+      WHERE EXISTS (
+        SELECT 1 FROM subscriptions
+        WHERE id = ? AND next_billing_date = ? AND updated_at = ? AND status = 'active'
+      )`,
     )
     .bind(
       payment.id,
@@ -636,8 +657,18 @@ export async function renewSubscriptionInDb(
       payment.periodEnd,
       payment.note,
       payment.createdAt,
-    )
-    .run();
+      id,
+      nextBillingDate,
+      updatedAt,
+    );
+  const results = await db.batch([updateStmt, insertPaymentStmt]);
+
+  if ((results[0]?.meta?.changes ?? 0) === 0) {
+    const current = await getSubscriptionById(db, id);
+    if (!current) return { status: 'not_found' };
+    if (current.status !== 'active') return { status: 'not_active' };
+    return { status: 'conflict' };
+  }
 
   const updated = await getSubscriptionById(db, id);
   if (!updated) return { status: 'not_found' };
@@ -660,25 +691,29 @@ export async function applyAutoAdvanceInDb(
   autoPayments: AutoAdvancePaymentDraft[],
   timezone: string = DEFAULT_TIMEZONE,
 ): Promise<boolean> {
-  const res = await db
+  const updateStmt = db
     .prepare(
       "UPDATE subscriptions SET next_billing_date = ?, overdue_acknowledged_at = NULL, updated_at = ? WHERE id = ? AND next_billing_date = ? AND status = 'active' AND renewal_policy = 'auto_advance'",
     )
-    .bind(nextBillingDate, nowIso, subscriptionId, expectedNextBillingDate)
-    .run();
-
-  if ((res.meta?.changes ?? 0) === 0) {
-    return false;
-  }
+    .bind(nextBillingDate, nowIso, subscriptionId, expectedNextBillingDate);
 
   if (autoPayments.length === 0) {
-    return true;
+    const res = await updateStmt.run();
+    return (res.meta?.changes ?? 0) > 0;
   }
 
+  // One atomic batch: the CAS UPDATE and every auto payment commit together. Each payment insert
+  // only fires when the subscription now carries OUR new date + updated_at (the CAS won).
   const insertPaymentStmt = db.prepare(
     `INSERT OR IGNORE INTO payment_records (
       id, subscription_id, paid_at, amount, currency, kind, period_start, period_end, note, created_at
-    ) VALUES (?, ?, ?, ?, ?, 'auto', ?, ?, '', ?)`,
+    )
+    SELECT ?, ?, ?, ?, ?, 'auto', ?, ?, '', ?
+    WHERE EXISTS (
+      SELECT 1 FROM subscriptions
+      WHERE id = ? AND next_billing_date = ? AND updated_at = ?
+        AND status = 'active' AND renewal_policy = 'auto_advance'
+    )`,
   );
 
   const statements = autoPayments.map((draft) =>
@@ -691,10 +726,13 @@ export async function applyAutoAdvanceInDb(
       draft.periodStart,
       draft.periodEnd,
       nowIso,
+      subscriptionId,
+      nextBillingDate,
+      nowIso,
     ),
   );
-  await db.batch(statements);
-  return true;
+  const results = await db.batch([updateStmt, ...statements]);
+  return (results[0]?.meta?.changes ?? 0) > 0;
 }
 
 export async function listPaymentsBySubscription(
@@ -1248,8 +1286,10 @@ function validateBackupSubscriptions(raw: unknown, defaultCurrency: string, nowI
       if (typeof item.notes !== 'string') {
         throw new Error(`subscription ${id} notes must be a string`);
       }
-      if (item.notes.length > 500) {
-        throw new Error(`subscription ${id} notes must be at most 500 characters`);
+      // New writes are capped at 500, but legacy v4.0.0 backups may contain notes up to 2000
+      // (the old API sliced at 2000); accept those so existing backups remain restorable.
+      if (item.notes.length > 2000) {
+        throw new Error(`subscription ${id} notes must be at most 2000 characters`);
       }
       notes = item.notes;
     }
