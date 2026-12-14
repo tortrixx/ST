@@ -83,10 +83,19 @@ export class HoldButton {
       if (this.phase === "done" || this.phase === "exit") return;
       this.holding = true;
       this.phase = "fill";
+      this.holdStart = performance.now();
+      clearTimeout(this.holdT);
+      // Guarantee the hold completes on wall-clock time even if rAF is throttled.
+      this.holdT = setTimeout(() => {
+        if (this.holding && this.phase === "fill") {
+          this.p = 1;
+          this.#confirm();
+        }
+      }, HoldButton.HOLD * 1000);
       el.setAttribute("data-holding", "");
       this.#kick();
     };
-    const stop = () => { if (!this.holding) return; this.holding = false; el.removeAttribute("data-holding"); this.#kick(); };
+    const stop = () => { if (!this.holding) return; this.holding = false; clearTimeout(this.holdT); el.removeAttribute("data-holding"); this.#kick(); };
     el.addEventListener("pointerdown", e => { if (e.button !== 0) return; e.preventDefault(); el.setPointerCapture(e.pointerId); el.focus({ preventScroll: true }); start(); });
     el.addEventListener("pointerup", stop);
     el.addEventListener("pointercancel", stop);
@@ -111,7 +120,13 @@ export class HoldButton {
   #frame(dt) {
     const ease = t => t * t * (3 - 2 * t);
     if (this.phase === "fill") {
-      this.p = Math.min(1, Math.max(0, this.p + (this.holding ? dt / HoldButton.HOLD : -dt / HoldButton.DRAIN)));
+      if (this.holding) {
+        // Wall-clock progress: a slow/throttled frame rate (headless CI, low-end phones) must not
+        // stretch a 1.2s hold into several seconds.
+        this.p = Math.min(1, Math.max(0, (performance.now() - this.holdStart) / (HoldButton.HOLD * 1000)));
+      } else {
+        this.p = Math.min(1, Math.max(0, this.p - dt / HoldButton.DRAIN));
+      }
       if (this.p >= 1) this.#confirm();
     } else if (this.phase === "exit") {
       this.ex = Math.min(1, this.ex + dt / HoldButton.EXIT);
@@ -162,6 +177,7 @@ export class HoldButton {
   }
 
   #confirm() {
+    clearTimeout(this.holdT);
     this.phase = "done";
     this.holding = false;
     this.el.removeAttribute("data-holding");
@@ -184,6 +200,7 @@ export class HoldButton {
   destroy() {
     cancelAnimationFrame(this.raf);
     this.raf = 0;
+    clearTimeout(this.holdT);
     clearTimeout(this.resetT);
     this.cloth?.gl?.getExtension("WEBGL_lose_context")?.loseContext();
   }
