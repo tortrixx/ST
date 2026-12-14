@@ -10,10 +10,13 @@ import {
 import { validateExternalUrl } from '../ssrf';
 
 function renderTemplate(template: string, message: NotificationMessage): string {
-  return template
-    .replace(/\{\{\s*title\s*\}\}/g, message.title)
-    .replace(/\{\{\s*body\s*\}\}/g, message.body)
-    .replace(/\{\{\s*message\s*\}\}/g, `${message.title}\n${message.body}`);
+  // Single-pass replacement so `$&`/`$1` sequences and `{{...}}` markers inside user content are
+  // never re-interpreted or expanded by subsequent replace calls.
+  return template.replace(/\{\{\s*(title|body|message)\s*\}\}/g, (_match, key: string) => {
+    if (key === 'title') return message.title;
+    if (key === 'body') return message.body;
+    return `${message.title}\n${message.body}`;
+  });
 }
 
 export const webhookAdapter: ChannelAdapter = {

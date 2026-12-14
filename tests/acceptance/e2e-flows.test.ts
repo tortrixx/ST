@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { app } from '../../src/worker/app';
 import type { Bindings } from '../../src/worker/env';
 import { runScheduler } from '../../src/worker/scheduler';
+import { resetTestDnsResolver, usePublicTestDnsResolver } from '../worker/dns-fixture';
 import { MockD1Database } from '../worker/mock-d1';
 
 function extractCookiePair(setCookieHeader: string | null): string {
@@ -73,6 +74,7 @@ describe('Black-Box Acceptance & Security Regression Flows', () => {
   let env: Bindings;
 
   beforeEach(() => {
+    usePublicTestDnsResolver();
     vi.useFakeTimers({ toFake: ['Date'] });
     // 2026-05-10 09:00:00 Asia/Shanghai == 2026-05-10T01:00:00.000Z
     vi.setSystemTime(new Date('2026-05-10T01:00:00.000Z'));
@@ -82,6 +84,7 @@ describe('Black-Box Acceptance & Security Regression Flows', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+    resetTestDnsResolver();
     vi.restoreAllMocks();
   });
 
@@ -480,10 +483,11 @@ describe('Black-Box Acceptance & Security Regression Flows', () => {
     );
     const overdueId = overdueSubRes.body.subscription.id;
 
-    // Run at 14:00 Asia/Shanghai (2026-05-10T06:00:00Z), which is outside digestHour=9
+    // Run at 14:00 Asia/Shanghai (2026-05-10T06:00:00Z), i.e. after digestHour=9: the digest window
+    // stays open for the rest of the local day, but overdue reminders still fire outside it.
     const callsBeforeOverdue = fetchSpy.mock.calls.length;
     const overdueOutsideDigest = await runScheduler(env, new Date('2026-05-10T06:00:00.000Z'));
-    expect(overdueOutsideDigest.inWindow).toBe(false);
+    expect(overdueOutsideDigest.inWindow).toBe(true);
     expect(overdueOutsideDigest.sentCount).toBe(1);
     expect(fetchSpy.mock.calls.length).toBe(callsBeforeOverdue + 1);
 

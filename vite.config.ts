@@ -16,7 +16,9 @@ export default defineConfig({
     proxy: {
       '/api': {
         target: 'http://127.0.0.1:8787',
-        changeOrigin: true,
+        // Keep the browser's Host header so the Worker's same-origin CSRF check
+        // sees http://localhost:5173 matching the Origin header sent by the SPA.
+        changeOrigin: false,
       },
     },
   },

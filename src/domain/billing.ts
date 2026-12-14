@@ -17,6 +17,18 @@ export const MAX_INTERVAL_VALUE = 1000;
 export const MAX_RENEW_CYCLES = 120;
 export const MAX_CATCHUP_CYCLES_SOLAR = 120;
 export const MAX_CATCHUP_CYCLES_LUNAR = 60;
+export const MIN_SUPPORTED_YMD = '1900-01-01';
+export const MAX_SUPPORTED_YMD = '2100-12-31';
+
+/** Solar/civil dates accepted by write APIs and restore validation (1900-01-01 .. 2100-12-31). */
+export function isSupportedSolarYmd(ymd: YmdString): boolean {
+  return isValidYmd(ymd) && ymd >= MIN_SUPPORTED_YMD && ymd <= MAX_SUPPORTED_YMD;
+}
+
+/** Solar dates that can be converted into the supported 1900-2100 lunar table. */
+export function isSupportedLunarYmd(ymd: YmdString): boolean {
+  return isValidYmd(ymd) && solarToLunar(ymd) !== null;
+}
 
 export const CYCLE_PRESETS: Record<
   Exclude<CyclePreset, 'custom'>,
@@ -135,6 +147,52 @@ export function advanceBillingDate(
     throw new RangeError(`Failed to map lunar date back to solar from "${currentYmd}"`);
   }
   return nextSolar;
+}
+
+/**
+ * Re-anchors an overdue nextBillingDate forward to the first scheduled cycle date that is on or
+ * after `today`, WITHOUT emitting any payment records. Used when a paused/canceled subscription is
+ * resumed, or when a subscription is switched to `auto_advance`, so the scheduler does not backfill
+ * auto payments for periods during which auto-advance was not in effect.
+ */
+export function reanchorNextBillingDate(
+  currentYmd: YmdString,
+  schedule: BillingSchedule,
+  today: YmdString,
+  maxSteps = 5000,
+): YmdString {
+  if (!isValidYmd(currentYmd)) {
+    throw new RangeError(`Invalid YYYY-MM-DD billing date: "${currentYmd}"`);
+  }
+  if (!isValidYmd(today)) {
+    throw new RangeError(`Invalid YYYY-MM-DD reference date: "${today}"`);
+  }
+  if (diffCalendarDays(today, currentYmd) >= 0) {
+    return currentYmd;
+  }
+  const normalized = normalizeBillingSchedule(schedule);
+  if (normalized.intervalUnit === 'day') {
+    const inLunarRange = normalized.calendarType !== 'lunar' || solarToLunar(currentYmd) !== null;
+    if (inLunarRange) {
+      const diff = diffCalendarDays(currentYmd, today);
+      const steps = Math.ceil(diff / normalized.intervalValue);
+      const candidate = addDaysYmd(currentYmd, steps * normalized.intervalValue);
+      if (normalized.calendarType !== 'lunar' || solarToLunar(candidate) !== null) {
+        return candidate;
+      }
+    }
+  }
+  let cursor = currentYmd;
+  let steps = 0;
+  while (diffCalendarDays(today, cursor) < 0 && steps < maxSteps) {
+    const next = advanceBillingDate(cursor, normalized, 1);
+    if (diffCalendarDays(cursor, next) <= 0) {
+      break;
+    }
+    cursor = next;
+    steps += 1;
+  }
+  return cursor;
 }
 
 export function computeDaysRemaining(today: YmdString, nextBillingDate: YmdString): number {

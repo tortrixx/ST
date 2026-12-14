@@ -108,14 +108,19 @@ export function computeMrrAndArr(
   for (const sub of subscriptions) {
     if (sub.status !== 'active') continue;
     if (sub.amount === null || !Number.isFinite(sub.amount)) continue;
-    mrrNormalized += normalizeToMonthly(
-      sub.amount,
-      sub.intervalValue,
-      sub.intervalUnit,
-      sub.currency,
-      defaultCurrency,
-      ratesTable,
-    );
+    try {
+      mrrNormalized += normalizeToMonthly(
+        sub.amount,
+        sub.intervalValue,
+        sub.intervalUnit,
+        sub.currency,
+        defaultCurrency,
+        ratesTable,
+      );
+    } catch {
+      // Malformed legacy rows (unsupported currency, invalid interval) must not break the dashboard.
+      continue;
+    }
   }
   return {
     mrrNormalized,
@@ -136,15 +141,21 @@ export function computeActualSpentInTimezone(
 
   for (const payment of payments) {
     if (payment.amount === null || !Number.isFinite(payment.amount)) continue;
-    const paidLocal = localYearMonthInTimezone(payment.paidAt, timezone);
+    let paidLocal: { year: number; month: number; ymd: string };
+    try {
+      paidLocal = localYearMonthInTimezone(payment.paidAt, timezone);
+    } catch {
+      // Skip malformed rows with unparseable paidAt timestamps.
+      continue;
+    }
     if (paidLocal.year !== current.year) continue;
 
-    const converted = convertCurrency(
-      payment.amount,
-      payment.currency,
-      defaultCurrency,
-      ratesTable,
-    );
+    let converted: number;
+    try {
+      converted = convertCurrency(payment.amount, payment.currency, defaultCurrency, ratesTable);
+    } catch {
+      continue;
+    }
     actualSpentThisYear += converted;
     if (paidLocal.month === current.month) {
       actualSpentThisMonth += converted;

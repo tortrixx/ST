@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { app } from '../../src/worker/app';
 import type { Bindings } from '../../src/worker/env';
+import { resetTestDnsResolver, usePublicTestDnsResolver } from './dns-fixture';
 import { MockD1Database } from './mock-d1';
 
 function makeEnv(db: MockD1Database, extra: Partial<Bindings> = {}): Bindings {
@@ -19,10 +20,12 @@ describe('Worker API: Auth, Subscriptions, Dashboard, Channels, Backup', () => {
   let db: MockD1Database;
 
   beforeEach(() => {
+    usePublicTestDnsResolver();
     db = new MockD1Database();
   });
 
   afterEach(() => {
+    resetTestDnsResolver();
     vi.restoreAllMocks();
   });
 

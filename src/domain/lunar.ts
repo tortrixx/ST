@@ -216,22 +216,42 @@ export function addLunarPeriod(
     return solarToLunar(addDaysYmd(solar, intervalValue));
   }
 
-  let targetYear: number;
-  let targetMonth: number;
-  let targetIsLeap = false;
+  if (lunar.year < MIN_LUNAR_YEAR || lunar.year > MAX_LUNAR_YEAR) return null;
+  if (lunar.isLeap && leapMonth(lunar.year) !== lunar.month) return null;
 
-  if (intervalUnit === 'year') {
-    targetYear = lunar.year + intervalValue;
-    targetMonth = lunar.month;
-    if (targetYear < MIN_LUNAR_YEAR || targetYear > MAX_LUNAR_YEAR) return null;
-    targetIsLeap = lunar.isLeap && leapMonth(targetYear) === targetMonth;
-  } else {
-    const totalMonths = (lunar.year - MIN_LUNAR_YEAR) * 12 + (lunar.month - 1) + intervalValue;
-    targetYear = Math.floor(totalMonths / 12) + MIN_LUNAR_YEAR;
-    targetMonth = (totalMonths % 12) + 1;
-    if (targetYear < MIN_LUNAR_YEAR || targetYear > MAX_LUNAR_YEAR) return null;
-    targetIsLeap = lunar.isLeap && leapMonth(targetYear) === targetMonth;
+  if (intervalUnit === 'month') {
+    // Walk the real lunar month sequence: regular m -> leap m (if any) -> regular m+1. Using
+    // 12-months-per-year arithmetic would skip leap months.
+    let position = { year: lunar.year, month: lunar.month, isLeap: lunar.isLeap };
+    for (let step = 0; step < intervalValue; step++) {
+      const leap = leapMonth(position.year);
+      if (position.isLeap) {
+        if (position.month === 12) {
+          if (position.year + 1 > MAX_LUNAR_YEAR) return null;
+          position = { year: position.year + 1, month: 1, isLeap: false };
+        } else {
+          position = { year: position.year, month: position.month + 1, isLeap: false };
+        }
+      } else if (leap > 0 && position.month === leap) {
+        position = { year: position.year, month: position.month, isLeap: true };
+      } else if (position.month === 12) {
+        if (position.year + 1 > MAX_LUNAR_YEAR) return null;
+        position = { year: position.year + 1, month: 1, isLeap: false };
+      } else {
+        position = { year: position.year, month: position.month + 1, isLeap: false };
+      }
+    }
+    const maxDay = position.isLeap
+      ? leapDays(position.year)
+      : lunarMonthDays(position.year, position.month);
+    return buildLunarDate(position.year, position.month, Math.min(lunar.day, maxDay), position.isLeap);
   }
+
+  // Remaining case: intervalUnit === 'year'
+  const targetYear = lunar.year + intervalValue;
+  const targetMonth = lunar.month;
+  if (targetYear < MIN_LUNAR_YEAR || targetYear > MAX_LUNAR_YEAR) return null;
+  const targetIsLeap = lunar.isLeap && leapMonth(targetYear) === targetMonth;
 
   const maxDay = targetIsLeap ? leapDays(targetYear) : lunarMonthDays(targetYear, targetMonth);
   const targetDay = Math.min(lunar.day, maxDay);

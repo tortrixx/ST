@@ -92,7 +92,9 @@ export async function dispatchNotification(
   message: NotificationMessage,
   filterChannelIds?: ChannelId[],
 ): Promise<DispatchItemResult[]> {
-  const filterSet = filterChannelIds && filterChannelIds.length > 0 ? new Set(filterChannelIds) : null;
+  // An explicitly provided filter (including an empty array) restricts delivery to exactly those
+  // channels; an empty array therefore means "send to none". `undefined` means "all enabled".
+  const filterSet = filterChannelIds ? new Set(filterChannelIds) : null;
   const targets = channels.filter((ch) => {
     if (!ch.enabled) return false;
     if (filterSet && !filterSet.has(ch.id)) return false;

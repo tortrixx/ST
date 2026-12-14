@@ -79,8 +79,12 @@ export function evaluateSubscriptionReminders(input: EvaluateRemindersInput): Re
 
   const candidates: ReminderCandidate[] = [];
 
-  // Track 1: Daily offset reminders gated by digestHour
-  const inDigestWindow = digestHour === null || localHour === digestHour;
+  // Track 1: Daily offset reminders. The daily digest window opens at digestHour and stays open
+  // for the rest of that local day (`localHour >= digestHour`), so a scheduler run that misses the
+  // exact digest hour (e.g. failed delivery retried later, or a DST spring-forward skipping the
+  // hour) still fires on the first run in/after the window. Dedupe keys prevent duplicate sends.
+  // digestHour === null means every hour is eligible.
+  const inDigestWindow = digestHour === null || localHour >= digestHour;
   if (inDigestWindow && subscription.reminderOffsetsDays.includes(daysRemaining)) {
     const ruleKey = `offset_${daysRemaining}`;
     candidates.push({

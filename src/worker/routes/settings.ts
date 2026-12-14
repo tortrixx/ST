@@ -13,6 +13,7 @@ import {
 } from '../auth/crypto';
 import { requireAuth } from '../auth/middleware';
 import { getAppSettings, getRawSettingsMap, upsertSettings } from '../db/repositories';
+import { readJsonObject } from '../http';
 
 export const settingsRoutes = new Hono<AppEnv>();
 settingsRoutes.use('*', requireAuth);
@@ -23,19 +24,11 @@ settingsRoutes.get('/', async (c) => {
 });
 
 settingsRoutes.patch('/', async (c) => {
-  let body: {
-    adminUsername?: unknown;
-    currentPassword?: unknown;
-    newPassword?: unknown;
-    timezone?: unknown;
-    digestHour?: unknown;
-    defaultCurrency?: unknown;
-  };
-  try {
-    body = await c.req.json();
-  } catch {
-    return c.json({ error: 'Invalid JSON request body', code: 'BAD_REQUEST' }, 400);
+  const parsed = await readJsonObject(c);
+  if (!parsed.ok) {
+    return c.json({ error: parsed.error, code: 'BAD_REQUEST' }, 400);
   }
+  const body = parsed.body;
 
   const rawMap = await getRawSettingsMap(c.env.DB);
   const nowIso = new Date().toISOString();
@@ -84,8 +77,8 @@ settingsRoutes.patch('/', async (c) => {
   let passwordChanged = false;
   let nextJwtSecret = rawMap.get('jwt_secret') ?? '';
   if (body.newPassword !== undefined && body.newPassword !== '') {
-    if (typeof body.newPassword !== 'string' || body.newPassword.length < 6 || body.newPassword.length > 256) {
-      return c.json({ error: 'newPassword must be between 6 and 256 characters', code: 'VALIDATION_ERROR' }, 400);
+    if (typeof body.newPassword !== 'string' || body.newPassword.length < 8 || body.newPassword.length > 256) {
+      return c.json({ error: 'newPassword must be between 8 and 256 characters', code: 'VALIDATION_ERROR' }, 400);
     }
     const currentPassword = typeof body.currentPassword === 'string' ? body.currentPassword : '';
     const storedHash = rawMap.get('admin_password_hash') ?? '';

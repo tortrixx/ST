@@ -4,12 +4,22 @@ import type { AppEnv } from '../env';
 import { constantTimeEqual, sha256Hex } from '../auth/crypto';
 import { ensureBootstrapFromEnv } from '../auth/middleware';
 import { getRawSettingsMap, insertDeliveryLog, listChannels } from '../db/repositories';
+import { getClientIp, readJsonObject } from '../http';
 import { isChannelId } from '../notify/channel';
 import { dispatchNotification } from '../notify/dispatch';
+import { NOTIFY_RATE_LIMIT, checkRateLimit } from '../rate-limit';
 
 export const thirdPartyRoutes = new Hono<AppEnv>();
 
 thirdPartyRoutes.post('/notify', async (c) => {
+  const rateLimit = checkRateLimit(`notify:${getClientIp(c)}`, NOTIFY_RATE_LIMIT);
+  if (!rateLimit.allowed) {
+    c.header('Retry-After', String(rateLimit.retryAfterSeconds));
+    return c.json(
+      { error: 'Too many notification requests. Please try again later.', code: 'RATE_LIMITED' },
+      429,
+    );
+  }
   await ensureBootstrapFromEnv(c.env);
 
   // Only Authorization: Bearer <token> is accepted (no query/path token support).
@@ -34,12 +44,11 @@ thirdPartyRoutes.post('/notify', async (c) => {
     return c.json({ error: 'Invalid third-party API token', code: 'UNAUTHORIZED' }, 401);
   }
 
-  let body: { title?: unknown; message?: unknown; channelIds?: unknown };
-  try {
-    body = await c.req.json();
-  } catch {
-    return c.json({ error: 'Invalid JSON request body', code: 'BAD_REQUEST' }, 400);
+  const parsed = await readJsonObject(c);
+  if (!parsed.ok) {
+    return c.json({ error: parsed.error, code: 'BAD_REQUEST' }, 400);
   }
+  const body = parsed.body;
 
   const messageText = typeof body.message === 'string' ? body.message.trim() : '';
   if (!messageText) {
@@ -51,7 +60,13 @@ thirdPartyRoutes.post('/notify', async (c) => {
       : 'SubsTracker Notification';
 
   let filterChannelIds: ChannelId[] | undefined;
-  if (Array.isArray(body.channelIds)) {
+  if (body.channelIds !== undefined) {
+    if (!Array.isArray(body.channelIds)) {
+      return c.json(
+        { error: 'channelIds must be an array of notification channel ids', code: 'VALIDATION_ERROR' },
+        400,
+      );
+    }
     filterChannelIds = [];
     for (const id of body.channelIds) {
       if (typeof id !== 'string' || !isChannelId(id)) {

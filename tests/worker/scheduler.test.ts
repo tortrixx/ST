@@ -10,6 +10,7 @@ import {
 } from '../../src/worker/db/repositories';
 import type { Bindings } from '../../src/worker/env';
 import { runScheduler } from '../../src/worker/scheduler';
+import { resetTestDnsResolver, usePublicTestDnsResolver } from './dns-fixture';
 import { MockD1Database } from './mock-d1';
 
 describe('Worker Scheduler (Cron)', () => {
@@ -17,6 +18,7 @@ describe('Worker Scheduler (Cron)', () => {
   let env: Bindings;
 
   beforeEach(async () => {
+    usePublicTestDnsResolver();
     db = new MockD1Database();
     env = { DB: db };
     await upsertSettings(
@@ -39,6 +41,7 @@ describe('Worker Scheduler (Cron)', () => {
   });
 
   afterEach(() => {
+    resetTestDnsResolver();
     vi.restoreAllMocks();
   });
 

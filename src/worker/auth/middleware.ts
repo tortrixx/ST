@@ -1,6 +1,6 @@
 import type { Context, MiddlewareHandler } from 'hono';
 import type { AppEnv } from '../env';
-import { getRawSettingsMap, tryBootstrapAdmin } from '../db/repositories';
+import { getRawSettingsMap, isSetupComplete, tryBootstrapAdmin } from '../db/repositories';
 import {
   SESSION_COOKIE_NAME,
   generateRandomHex,
@@ -17,7 +17,10 @@ export async function ensureBootstrapFromEnv(
   if (!bootstrapPassword) return;
 
   const map = await getRawSettingsMap(env.DB);
-  if (map.get('setup_completed') === 'true' || map.has('admin_password_hash')) {
+  // A `setup_completed` marker without an admin password hash is an incomplete/broken setup and
+  // must still be bootstrappable. If a password hash already exists (even if the marker is missing),
+  // the atomic batch below repairs the missing keys without overwriting the existing credentials.
+  if (isSetupComplete(map)) {
     return;
   }
 
@@ -38,10 +41,9 @@ export async function getAuthenticatedUsername(c: Context<AppEnv>): Promise<stri
   if (!token) return null;
 
   const map = await getRawSettingsMap(c.env.DB);
-  const setupCompleted = map.get('setup_completed') === 'true';
   const jwtSecret = map.get('jwt_secret');
   const adminUsername = map.get('admin_username');
-  if (!setupCompleted || !jwtSecret || !adminUsername) {
+  if (!isSetupComplete(map) || !jwtSecret || !adminUsername) {
     return null;
   }
 

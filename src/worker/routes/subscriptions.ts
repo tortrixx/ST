@@ -6,9 +6,13 @@ import {
   SUPPORTED_CURRENCIES,
   deriveNextReminderDate,
   diffCalendarDays,
+  isSupportedLunarYmd,
+  isSupportedSolarYmd,
   isValidYmd,
+  localNoonIsoForYmd,
   normalizeBillingSchedule,
   normalizeReminderOffsets,
+  reanchorNextBillingDate,
   renewSubscription,
   solarToLunar,
   todayYmd,
@@ -38,6 +42,7 @@ import {
   renewSubscriptionInDb,
   updateSubscription,
 } from '../db/repositories';
+import { readJsonObject } from '../http';
 import { dispatchNotification } from '../notify/dispatch';
 import { buildSubscriptionNotificationMessage } from '../scheduler';
 
@@ -48,16 +53,64 @@ export interface SubscriptionDto extends Subscription {
 }
 
 export function toSubscriptionDto(sub: Subscription, today: string): SubscriptionDto {
-  const daysRemaining = diffCalendarDays(today, sub.nextBillingDate);
-  const nextReminderDate = deriveNextReminderDate(sub, today);
-  const lunarNextBillingDate =
-    sub.calendarType === 'lunar' ? solarToLunar(sub.nextBillingDate)?.fullStr ?? null : null;
+  let daysRemaining = 0;
+  try {
+    daysRemaining = diffCalendarDays(today, sub.nextBillingDate);
+  } catch {
+    // Corrupted legacy dates must not crash list/detail endpoints.
+    daysRemaining = 0;
+  }
+  let nextReminderDate: string | null = null;
+  try {
+    nextReminderDate = deriveNextReminderDate(sub, today);
+  } catch {
+    nextReminderDate = null;
+  }
+  let lunarNextBillingDate: string | null = null;
+  if (sub.calendarType === 'lunar') {
+    try {
+      lunarNextBillingDate = solarToLunar(sub.nextBillingDate)?.fullStr ?? null;
+    } catch {
+      lunarNextBillingDate = null;
+    }
+  }
   return {
     ...sub,
     daysRemaining,
     nextReminderDate,
     lunarNextBillingDate,
   };
+}
+
+function parseStrictBoolean(
+  value: unknown,
+  fieldName: string,
+  fallback: boolean,
+): { ok: true; value: boolean } | { ok: false; error: string } {
+  if (value === undefined) return { ok: true, value: fallback };
+  if (typeof value !== 'boolean') {
+    return { ok: false, error: `${fieldName} must be a boolean` };
+  }
+  return { ok: true, value };
+}
+
+function validateScheduleDates(
+  calendarType: CalendarType,
+  nextBillingDate: string,
+  startDate: string | null,
+): string | null {
+  const isSupported = calendarType === 'lunar' ? isSupportedLunarYmd : isSupportedSolarYmd;
+  if (!isSupported(nextBillingDate)) {
+    return calendarType === 'lunar'
+      ? 'nextBillingDate must be a solar date supported by the lunar calendar (1900-01-31 to 2100-12-31)'
+      : 'nextBillingDate must be between 1900-01-01 and 2100-12-31';
+  }
+  if (startDate !== null && !isSupported(startDate)) {
+    return calendarType === 'lunar'
+      ? 'startDate must be a solar date supported by the lunar calendar (1900-01-31 to 2100-12-31)'
+      : 'startDate must be between 1900-01-01 and 2100-12-31';
+  }
+  return null;
 }
 
 function parseStatus(value: unknown): SubscriptionStatus | null {
@@ -138,12 +191,11 @@ subscriptionRoutes.get('/', async (c) => {
 });
 
 subscriptionRoutes.post('/', async (c) => {
-  let body: Record<string, unknown>;
-  try {
-    body = await c.req.json();
-  } catch {
-    return c.json({ error: 'Invalid JSON request body', code: 'BAD_REQUEST' }, 400);
+  const parsed = await readJsonObject(c);
+  if (!parsed.ok) {
+    return c.json({ error: parsed.error, code: 'BAD_REQUEST' }, 400);
   }
+  const body = parsed.body;
 
   const settings = await getAppSettings(c.env.DB);
   const nowIso = new Date().toISOString();
@@ -154,7 +206,16 @@ subscriptionRoutes.post('/', async (c) => {
     return c.json({ error: 'Subscription name is required (max 120 chars)', code: 'VALIDATION_ERROR' }, 400);
   }
 
-  const category = typeof body.category === 'string' ? body.category.trim().slice(0, 60) : '';
+  let category = '';
+  if (body.category !== undefined) {
+    if (typeof body.category !== 'string') {
+      return c.json({ error: 'category must be a string', code: 'VALIDATION_ERROR' }, 400);
+    }
+    category = body.category.trim();
+    if (category.length > 60) {
+      return c.json({ error: 'category must be at most 60 characters', code: 'VALIDATION_ERROR' }, 400);
+    }
+  }
   const status = body.status === undefined ? 'active' : parseStatus(body.status);
   if (!status) {
     return c.json({ error: 'Invalid status', code: 'VALIDATION_ERROR' }, 400);
@@ -184,11 +245,24 @@ subscriptionRoutes.post('/', async (c) => {
     return c.json({ error: 'Invalid billing interval', code: 'VALIDATION_ERROR' }, 400);
   }
 
+  const endOfMonthParsed = parseStrictBoolean(body.endOfMonth, 'endOfMonth', false);
+  if (!endOfMonthParsed.ok) {
+    return c.json({ error: endOfMonthParsed.error, code: 'VALIDATION_ERROR' }, 400);
+  }
+  const recordInitialPaymentParsed = parseStrictBoolean(
+    body.recordInitialPayment,
+    'recordInitialPayment',
+    false,
+  );
+  if (!recordInitialPaymentParsed.ok) {
+    return c.json({ error: recordInitialPaymentParsed.error, code: 'VALIDATION_ERROR' }, 400);
+  }
+
   const schedule = normalizeBillingSchedule({
     calendarType,
     intervalValue,
     intervalUnit,
-    endOfMonth: Boolean(body.endOfMonth),
+    endOfMonth: endOfMonthParsed.value,
   });
 
   const nextBillingDate = typeof body.nextBillingDate === 'string' ? body.nextBillingDate.trim() : '';
@@ -202,6 +276,11 @@ subscriptionRoutes.post('/', async (c) => {
       return c.json({ error: 'startDate must be null or a valid YYYY-MM-DD date', code: 'VALIDATION_ERROR' }, 400);
     }
     startDate = body.startDate.trim();
+  }
+
+  const dateRangeError = validateScheduleDates(calendarType, nextBillingDate, startDate);
+  if (dateRangeError) {
+    return c.json({ error: dateRangeError, code: 'VALIDATION_ERROR' }, 400);
   }
 
   let amount: number | null = null;
@@ -221,7 +300,16 @@ subscriptionRoutes.post('/', async (c) => {
     return c.json({ error: err instanceof Error ? err.message : String(err), code: 'VALIDATION_ERROR' }, 400);
   }
 
-  const notes = typeof body.notes === 'string' ? body.notes.slice(0, 2000) : '';
+  let notes = '';
+  if (body.notes !== undefined) {
+    if (typeof body.notes !== 'string') {
+      return c.json({ error: 'notes must be a string', code: 'VALIDATION_ERROR' }, 400);
+    }
+    if (body.notes.length > 500) {
+      return c.json({ error: 'notes must be at most 500 characters', code: 'VALIDATION_ERROR' }, 400);
+    }
+    notes = body.notes;
+  }
   const sub: Subscription = {
     id: crypto.randomUUID(),
     name,
@@ -245,7 +333,7 @@ subscriptionRoutes.post('/', async (c) => {
   };
 
   let initialPayment: PaymentRecord | undefined;
-  if (body.recordInitialPayment === true) {
+  if (recordInitialPaymentParsed.value) {
     initialPayment = {
       id: crypto.randomUUID(),
       subscriptionId: sub.id,
@@ -285,33 +373,42 @@ subscriptionRoutes.patch('/:id', async (c) => {
     return c.json({ error: 'Subscription not found', code: 'NOT_FOUND' }, 404);
   }
 
-  let body: Record<string, unknown>;
-  try {
-    body = await c.req.json();
-  } catch {
-    return c.json({ error: 'Invalid JSON request body', code: 'BAD_REQUEST' }, 400);
+  const parsed = await readJsonObject(c);
+  if (!parsed.ok) {
+    return c.json({ error: parsed.error, code: 'BAD_REQUEST' }, 400);
   }
+  const body = parsed.body;
 
   const settings = await getAppSettings(c.env.DB);
   const nowIso = new Date().toISOString();
   const today = todayYmd(new Date(), settings.timezone);
 
-  const name =
-    body.name !== undefined
-      ? typeof body.name === 'string' && body.name.trim()
-        ? body.name.trim().slice(0, 120)
-        : null
-      : existing.name;
-  if (!name) {
-    return c.json({ error: 'Subscription name cannot be empty', code: 'VALIDATION_ERROR' }, 400);
+  let name = existing.name;
+  if (body.name !== undefined) {
+    if (typeof body.name !== 'string') {
+      return c.json({ error: 'Subscription name must be a string', code: 'VALIDATION_ERROR' }, 400);
+    }
+    const trimmedName = body.name.trim();
+    if (trimmedName.length === 0 || trimmedName.length > 120) {
+      return c.json(
+        { error: 'Subscription name must be between 1 and 120 characters', code: 'VALIDATION_ERROR' },
+        400,
+      );
+    }
+    name = trimmedName;
   }
 
-  const category =
-    body.category !== undefined
-      ? typeof body.category === 'string'
-        ? body.category.trim().slice(0, 60)
-        : existing.category
-      : existing.category;
+  let category = existing.category;
+  if (body.category !== undefined) {
+    if (typeof body.category !== 'string') {
+      return c.json({ error: 'category must be a string', code: 'VALIDATION_ERROR' }, 400);
+    }
+    const trimmedCategory = body.category.trim();
+    if (trimmedCategory.length > 60) {
+      return c.json({ error: 'category must be at most 60 characters', code: 'VALIDATION_ERROR' }, 400);
+    }
+    category = trimmedCategory;
+  }
 
   const status = body.status !== undefined ? parseStatus(body.status) : existing.status;
   if (!status) {
@@ -343,11 +440,19 @@ subscriptionRoutes.patch('/:id', async (c) => {
     return c.json({ error: 'Invalid billing interval', code: 'VALIDATION_ERROR' }, 400);
   }
 
+  const endOfMonthParsed = parseStrictBoolean(
+    body.endOfMonth,
+    'endOfMonth',
+    existing.endOfMonth,
+  );
+  if (!endOfMonthParsed.ok) {
+    return c.json({ error: endOfMonthParsed.error, code: 'VALIDATION_ERROR' }, 400);
+  }
   const schedule = normalizeBillingSchedule({
     calendarType,
     intervalValue,
     intervalUnit,
-    endOfMonth: body.endOfMonth !== undefined ? Boolean(body.endOfMonth) : existing.endOfMonth,
+    endOfMonth: endOfMonthParsed.value,
   });
 
   let nextBillingDate = existing.nextBillingDate;
@@ -369,6 +474,17 @@ subscriptionRoutes.patch('/:id', async (c) => {
     }
   }
 
+  const dateFieldsTouched =
+    body.nextBillingDate !== undefined ||
+    body.startDate !== undefined ||
+    body.calendarType !== undefined;
+  if (dateFieldsTouched) {
+    const dateRangeError = validateScheduleDates(calendarType, nextBillingDate, startDate);
+    if (dateRangeError) {
+      return c.json({ error: dateRangeError, code: 'VALIDATION_ERROR' }, 400);
+    }
+  }
+
   let amount = existing.amount;
   let currency = existing.currency;
   let reminderOffsetsDays = existing.reminderOffsetsDays;
@@ -386,12 +502,45 @@ subscriptionRoutes.patch('/:id', async (c) => {
     return c.json({ error: err instanceof Error ? err.message : String(err), code: 'VALIDATION_ERROR' }, 400);
   }
 
-  const notes =
-    body.notes !== undefined
-      ? typeof body.notes === 'string'
-        ? body.notes.slice(0, 2000)
-        : existing.notes
-      : existing.notes;
+  let notes = existing.notes;
+  if (body.notes !== undefined) {
+    if (typeof body.notes !== 'string') {
+      return c.json({ error: 'notes must be a string', code: 'VALIDATION_ERROR' }, 400);
+    }
+    if (body.notes.length > 500) {
+      return c.json({ error: 'notes must be at most 500 characters', code: 'VALIDATION_ERROR' }, 400);
+    }
+    notes = body.notes;
+  }
+
+  // F-02: resuming/re-activating an auto_advance subscription (or switching an active subscription
+  // to auto_advance) must not let the scheduler backfill auto payments for periods during which
+  // auto-advance was not in effect. Re-anchor the overdue nextBillingDate to the first scheduled
+  // cycle on/after today WITHOUT creating payments. Manual policies are untouched: resuming a
+  // paused manual subscription keeps its overdue date so the user can still renew it explicitly.
+  const autoAdvanceActiveNow = status === 'active' && renewalPolicy === 'auto_advance';
+  const autoAdvanceWasActive =
+    existing.status === 'active' && existing.renewalPolicy === 'auto_advance';
+  const autoAdvanceActivated = autoAdvanceActiveNow && !autoAdvanceWasActive;
+  if (autoAdvanceActivated) {
+    let overdue = false;
+    try {
+      overdue = diffCalendarDays(today, nextBillingDate) < 0;
+    } catch {
+      overdue = false;
+    }
+    if (overdue) {
+      try {
+        const reanchoredDate = reanchorNextBillingDate(nextBillingDate, schedule, today);
+        if (reanchoredDate !== nextBillingDate) {
+          nextBillingDate = reanchoredDate;
+        }
+      } catch {
+        // Invalid legacy dates (e.g. lunar outside supported range) keep their old date; the
+        // scheduler isolates per-subscription errors and will not corrupt other subscriptions.
+      }
+    }
+  }
 
   const billingDateChanged = nextBillingDate !== existing.nextBillingDate;
   const updated: Subscription = {
@@ -444,15 +593,11 @@ subscriptionRoutes.post('/:id/renew', async (c) => {
     );
   }
 
-  let body: { paidAt?: unknown; amount?: unknown; cycles?: unknown; note?: unknown } = {};
-  const rawText = await c.req.text();
-  if (rawText.trim()) {
-    try {
-      body = JSON.parse(rawText);
-    } catch {
-      return c.json({ error: 'Invalid JSON request body', code: 'BAD_REQUEST' }, 400);
-    }
+  const parsed = await readJsonObject(c, { allowEmpty: true });
+  if (!parsed.ok) {
+    return c.json({ error: parsed.error, code: 'BAD_REQUEST' }, 400);
   }
+  const body = parsed.body;
 
   const settings = await getAppSettings(c.env.DB);
   const now = new Date();
@@ -463,6 +608,18 @@ subscriptionRoutes.post('/:id/renew', async (c) => {
     typeof body.paidAt === 'string' && body.paidAt.trim() ? body.paidAt.trim() : today;
   if (!isValidYmd(paidAtYmd)) {
     return c.json({ error: 'paidAt must be a valid YYYY-MM-DD date', code: 'VALIDATION_ERROR' }, 400);
+  }
+  if (!isSupportedSolarYmd(paidAtYmd)) {
+    return c.json(
+      { error: 'paidAt must be between 1900-01-01 and 2100-12-31', code: 'VALIDATION_ERROR' },
+      400,
+    );
+  }
+  if (diffCalendarDays(today, paidAtYmd) > 0) {
+    return c.json(
+      { error: 'paidAt cannot be in the future (relative to the configured timezone)', code: 'VALIDATION_ERROR' },
+      400,
+    );
   }
 
   const cycles = body.cycles === undefined ? 1 : Number(body.cycles);
@@ -494,11 +651,22 @@ subscriptionRoutes.post('/:id/renew', async (c) => {
   } catch (err) {
     return c.json({ error: err instanceof Error ? err.message : String(err), code: 'VALIDATION_ERROR' }, 400);
   }
+  if (!isSupportedSolarYmd(renewal.nextBillingDate)) {
+    return c.json(
+      {
+        error: 'Renewal would move nextBillingDate outside the supported range (1900-01-01 to 2100-12-31)',
+        code: 'VALIDATION_ERROR',
+      },
+      400,
+    );
+  }
 
   const payment: PaymentRecord = {
     id: crypto.randomUUID(),
     subscriptionId: existing.id,
-    paidAt: nowIso,
+    // Persist the user-supplied paid date as local noon in the configured timezone so the stored
+    // timestamp maps back to the same local calendar date (and therefore the same spend month).
+    paidAt: localNoonIsoForYmd(paidAtYmd, settings.timezone),
     amount: renewal.payment.amount,
     currency: renewal.payment.currency,
     kind: 'manual',
@@ -508,19 +676,38 @@ subscriptionRoutes.post('/:id/renew', async (c) => {
     createdAt: nowIso,
   };
 
-  const updated = await renewSubscriptionInDb(
+  const result = await renewSubscriptionInDb(
     c.env.DB,
     existing.id,
+    existing.nextBillingDate,
     renewal.nextBillingDate,
     nowIso,
     payment,
   );
-  if (!updated) {
+  if (result.status === 'not_found') {
     return c.json({ error: 'Subscription not found', code: 'NOT_FOUND' }, 404);
+  }
+  if (result.status === 'not_active') {
+    return c.json(
+      {
+        error: 'Cannot renew a subscription that is no longer active',
+        code: 'SUBSCRIPTION_NOT_ACTIVE',
+      },
+      409,
+    );
+  }
+  if (result.status === 'conflict') {
+    return c.json(
+      {
+        error: 'Subscription was modified concurrently; reload and retry the renewal',
+        code: 'CONFLICT',
+      },
+      409,
+    );
   }
 
   return c.json({
-    subscription: toSubscriptionDto(updated, today),
+    subscription: toSubscriptionDto(result.subscription, today),
     payment,
   });
 });

@@ -1,8 +1,12 @@
 import {
   FALLBACK_EXCHANGE_RATES,
   SUPPORTED_CURRENCIES,
+  isSupportedLunarYmd,
+  isSupportedSolarYmd,
+  isValidIsoTimestamp,
   isValidTimezone,
   isValidYmd,
+  localNoonIsoForYmd,
   normalizeReminderOffsets,
   validateOverdueRepeatHours,
 } from '../../domain/index';
@@ -19,14 +23,16 @@ import type {
   SubscriptionStatus,
 } from '../../domain/types';
 import type { AppSettings } from '../env';
+import { isPlainObject } from '../http';
 import {
   ALL_CHANNEL_IDS,
   CHANNEL_META,
+  booleanConfigFields,
   isChannelId,
   mergeChannelConfig,
   stripChannelSecrets,
 } from '../notify/channel';
-import { validateExternalUrl } from '../notify/ssrf';
+import { validateExternalUrlAsync } from '../notify/ssrf';
 
 export const DEFAULT_TIMEZONE = 'Asia/Shanghai';
 export const DEFAULT_CURRENCY = 'CNY';
@@ -171,76 +177,127 @@ function mapSubscriptionRow(row: RawSubscriptionRow): Subscription {
   } catch {
     offsets = [7, 3, 1, 0];
   }
+  // Defensive coercion: corrupted legacy rows must never break list/dashboard responses.
+  const status: SubscriptionStatus = ['active', 'paused', 'canceled'].includes(String(row.status))
+    ? (row.status as SubscriptionStatus)
+    : 'active';
+  const renewalPolicy: RenewalPolicy = ['auto_advance', 'manual_renew', 'reset_on_pay'].includes(
+    String(row.renewal_policy),
+  )
+    ? (row.renewal_policy as RenewalPolicy)
+    : 'manual_renew';
+  const calendarType: CalendarType = ['solar', 'lunar'].includes(String(row.calendar_type))
+    ? (row.calendar_type as CalendarType)
+    : 'solar';
+  const intervalUnit: IntervalUnit = ['day', 'month', 'year'].includes(String(row.interval_unit))
+    ? (row.interval_unit as IntervalUnit)
+    : 'month';
+  const rawIntervalValue = Number(row.interval_value);
+  const intervalValue =
+    Number.isInteger(rawIntervalValue) && rawIntervalValue >= 1 && rawIntervalValue <= 1000
+      ? rawIntervalValue
+      : 1;
+  const currency =
+    typeof row.currency === 'string' &&
+    (SUPPORTED_CURRENCIES as readonly string[]).includes(row.currency.trim().toUpperCase())
+      ? row.currency.trim().toUpperCase()
+      : DEFAULT_CURRENCY;
+  const amount =
+    row.amount === null || row.amount === undefined
+      ? null
+      : Number.isFinite(Number(row.amount)) && Number(row.amount) >= 0
+        ? Number(row.amount)
+        : null;
+  let overdueRepeatHours: number | null = null;
+  if (row.overdue_repeat_hours !== null && row.overdue_repeat_hours !== undefined) {
+    const hours = Number(row.overdue_repeat_hours);
+    if (Number.isInteger(hours) && hours >= 1 && hours <= 168) overdueRepeatHours = hours;
+  }
   return {
-    id: row.id,
-    name: row.name,
-    category: row.category,
-    status: row.status,
-    renewalPolicy: row.renewal_policy,
-    calendarType: row.calendar_type,
-    intervalValue: row.interval_value,
-    intervalUnit: row.interval_unit,
+    id: typeof row.id === 'string' ? row.id : String(row.id ?? ''),
+    name: typeof row.name === 'string' ? row.name : String(row.name ?? ''),
+    category: typeof row.category === 'string' ? row.category : '',
+    status,
+    renewalPolicy,
+    calendarType,
+    intervalValue,
+    intervalUnit,
     endOfMonth: Boolean(row.end_of_month),
-    startDate: row.start_date,
-    nextBillingDate: row.next_billing_date,
-    amount: row.amount === null || row.amount === undefined ? null : Number(row.amount),
-    currency: row.currency,
+    startDate: typeof row.start_date === 'string' ? row.start_date : null,
+    nextBillingDate: typeof row.next_billing_date === 'string' ? row.next_billing_date : '',
+    amount,
+    currency,
     reminderOffsetsDays: offsets,
-    overdueRepeatHours:
-      row.overdue_repeat_hours === null || row.overdue_repeat_hours === undefined
-        ? null
-        : Number(row.overdue_repeat_hours),
-    overdueAcknowledgedAt: row.overdue_acknowledged_at,
-    notes: row.notes,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
+    overdueRepeatHours,
+    overdueAcknowledgedAt: typeof row.overdue_acknowledged_at === 'string' ? row.overdue_acknowledged_at : null,
+    notes: typeof row.notes === 'string' ? row.notes : '',
+    createdAt: typeof row.created_at === 'string' ? row.created_at : '',
+    updatedAt: typeof row.updated_at === 'string' ? row.updated_at : '',
   };
 }
 
 function mapPaymentRow(row: RawPaymentRow): PaymentRecord {
+  const kind: PaymentKind = ['initial', 'manual', 'auto'].includes(String(row.kind))
+    ? (row.kind as PaymentKind)
+    : 'manual';
+  const currency =
+    typeof row.currency === 'string' &&
+    (SUPPORTED_CURRENCIES as readonly string[]).includes(row.currency.trim().toUpperCase())
+      ? row.currency.trim().toUpperCase()
+      : DEFAULT_CURRENCY;
+  const amount =
+    row.amount === null || row.amount === undefined
+      ? null
+      : Number.isFinite(Number(row.amount)) && Number(row.amount) >= 0
+        ? Number(row.amount)
+        : null;
   return {
-    id: row.id,
-    subscriptionId: row.subscription_id,
-    paidAt: row.paid_at,
-    amount: row.amount === null || row.amount === undefined ? null : Number(row.amount),
-    currency: row.currency,
-    kind: row.kind,
-    periodStart: row.period_start,
-    periodEnd: row.period_end,
-    note: row.note,
-    createdAt: row.created_at,
+    id: typeof row.id === 'string' ? row.id : String(row.id ?? ''),
+    subscriptionId: typeof row.subscription_id === 'string' ? row.subscription_id : '',
+    paidAt: typeof row.paid_at === 'string' ? row.paid_at : '',
+    amount,
+    currency,
+    kind,
+    periodStart: typeof row.period_start === 'string' ? row.period_start : '',
+    periodEnd: typeof row.period_end === 'string' ? row.period_end : '',
+    note: typeof row.note === 'string' ? row.note : '',
+    createdAt: typeof row.created_at === 'string' ? row.created_at : '',
   };
 }
 
 function mapDeliveryLogRow(row: RawDeliveryLogRow): DeliveryLogRecord {
   return {
-    id: row.id,
-    runId: row.run_id,
-    subscriptionId: row.subscription_id,
-    ruleKey: row.rule_key,
-    channelId: row.channel_id,
-    status: row.status,
-    errorMessage: row.error_message,
-    responseExcerpt: row.response_excerpt,
-    createdAt: row.created_at,
+    id: typeof row.id === 'string' ? row.id : String(row.id ?? ''),
+    runId: typeof row.run_id === 'string' ? row.run_id : null,
+    subscriptionId: typeof row.subscription_id === 'string' ? row.subscription_id : null,
+    ruleKey: typeof row.rule_key === 'string' ? row.rule_key : '',
+    channelId: typeof row.channel_id === 'string' ? row.channel_id : '',
+    status: row.status === 'failed' ? 'failed' : 'sent',
+    errorMessage: typeof row.error_message === 'string' ? row.error_message : '',
+    responseExcerpt: typeof row.response_excerpt === 'string' ? row.response_excerpt : '',
+    createdAt: typeof row.created_at === 'string' ? row.created_at : '',
   };
 }
 
 function mapSchedulerRunRow(row: RawSchedulerRunRow): SchedulerRunRecord {
+  const toCount = (value: unknown): number => {
+    const n = Number(value);
+    return Number.isFinite(n) ? n : 0;
+  };
   return {
-    id: row.id,
-    startedAt: row.started_at,
-    finishedAt: row.finished_at,
-    timezone: row.timezone,
-    localHour: Number(row.local_hour),
+    id: typeof row.id === 'string' ? row.id : String(row.id ?? ''),
+    startedAt: typeof row.started_at === 'string' ? row.started_at : '',
+    finishedAt: typeof row.finished_at === 'string' ? row.finished_at : '',
+    timezone: typeof row.timezone === 'string' ? row.timezone : '',
+    localHour: toCount(row.local_hour),
     inWindow: Boolean(row.in_window),
-    checkedCount: Number(row.checked_count),
-    matchedCount: Number(row.matched_count),
-    dedupedCount: Number(row.deduped_count),
-    sentCount: Number(row.sent_count),
-    autoRenewedCount: Number(row.auto_renewed_count),
-    status: row.status,
-    reason: row.reason,
+    checkedCount: toCount(row.checked_count),
+    matchedCount: toCount(row.matched_count),
+    dedupedCount: toCount(row.deduped_count),
+    sentCount: toCount(row.sent_count),
+    autoRenewedCount: toCount(row.auto_renewed_count),
+    status: row.status === 'error' ? 'error' : 'ok',
+    reason: typeof row.reason === 'string' ? row.reason : '',
   };
 }
 
@@ -255,19 +312,35 @@ export async function getRawSettingsMap(db: D1Database): Promise<Map<string, str
   const result = await db.prepare('SELECT key, value FROM app_settings').all<{ key: string; value: string }>();
   const map = new Map<string, string>();
   for (const row of result.results) {
-    map.set(row.key, row.value);
+    // Defensive coercion: corrupted rows with non-text values must not crash string methods downstream.
+    map.set(String(row.key ?? ''), typeof row.value === 'string' ? row.value : String(row.value ?? ''));
   }
   return map;
 }
 
+/**
+ * Setup is only considered complete when both the completion marker AND an admin password hash
+ * exist. A `setup_completed='true'` row without a password hash (e.g. a partial write from an
+ * interrupted legacy bootstrap) is treated as an incomplete setup everywhere so it can be repaired
+ * instead of locking everyone out.
+ */
+export function isSetupComplete(map: Map<string, string>): boolean {
+  return map.get('setup_completed') === 'true' && Boolean(map.get('admin_password_hash'));
+}
+
 export async function getAppSettings(db: D1Database): Promise<AppSettings> {
   const map = await getRawSettingsMap(db);
+  const rawTimezone = map.get('timezone') ?? DEFAULT_TIMEZONE;
+  const rawCurrency = (map.get('default_currency') ?? DEFAULT_CURRENCY).trim().toUpperCase();
   return {
     adminUsername: map.get('admin_username') ?? 'admin',
-    timezone: map.get('timezone') ?? DEFAULT_TIMEZONE,
+    // Defensive fallbacks so corrupted settings rows cannot 500 every dashboard/scheduler request.
+    timezone: isValidTimezone(rawTimezone) ? rawTimezone : DEFAULT_TIMEZONE,
     digestHour: parseDigestHour(map.get('digest_hour')),
-    defaultCurrency: map.get('default_currency') ?? DEFAULT_CURRENCY,
-    setupCompleted: map.get('setup_completed') === 'true',
+    defaultCurrency: (SUPPORTED_CURRENCIES as readonly string[]).includes(rawCurrency)
+      ? rawCurrency
+      : DEFAULT_CURRENCY,
+    setupCompleted: isSetupComplete(map),
     hasThirdPartyToken: Boolean(map.get('third_party_token_hash')),
   };
 }
@@ -284,12 +357,47 @@ export async function upsertSettings(
   await db.batch(entries.map(([key, value]) => stmt.bind(key, value, updatedAt)));
 }
 
-export async function tryClaimSetupLock(db: D1Database, nowIso: string): Promise<boolean> {
-  const res = await db
-    .prepare("INSERT OR IGNORE INTO app_settings (key, value, updated_at) VALUES ('setup_completed', 'true', ?)")
-    .bind(nowIso)
-    .run();
-  return (res.meta?.changes ?? 0) > 0;
+interface AtomicSetupParams {
+  username: string;
+  passwordHash: string;
+  jwtSecret: string;
+  timezone: string;
+  digestHour: number | null;
+  defaultCurrency: string;
+  nowIso: string;
+}
+
+/**
+ * Completes admin setup in a SINGLE D1 batch so credentials, defaults and the `setup_completed`
+ * marker are written all-or-nothing. The `admin_password_hash` INSERT OR IGNORE acts as the atomic
+ * claim: its `meta.changes` tells whether this call created the admin. Every other credential/setting
+ * key uses INSERT OR IGNORE too, so a losing concurrent setup (or a bootstrap running against an
+ * already-configured deployment) can never overwrite the winner's credentials, while a partial
+ * state with missing keys gets repaired.
+ */
+async function atomicSetupBatch(db: D1Database, params: AtomicSetupParams): Promise<boolean> {
+  const insertIgnore = db.prepare(
+    'INSERT OR IGNORE INTO app_settings (key, value, updated_at) VALUES (?, ?, ?)',
+  );
+  const markComplete = db.prepare(
+    "INSERT INTO app_settings (key, value, updated_at) VALUES ('setup_completed', 'true', ?) ON CONFLICT(key) DO UPDATE SET value = 'true', updated_at = excluded.updated_at",
+  );
+
+  const results = await db.batch([
+    insertIgnore.bind('admin_password_hash', params.passwordHash, params.nowIso),
+    insertIgnore.bind('admin_username', params.username, params.nowIso),
+    insertIgnore.bind('jwt_secret', params.jwtSecret, params.nowIso),
+    insertIgnore.bind('timezone', params.timezone, params.nowIso),
+    insertIgnore.bind(
+      'digest_hour',
+      params.digestHour === null ? 'null' : String(params.digestHour),
+      params.nowIso,
+    ),
+    insertIgnore.bind('default_currency', params.defaultCurrency, params.nowIso),
+    markComplete.bind(params.nowIso),
+  ]);
+
+  return (results[0]?.meta?.changes ?? 0) > 0;
 }
 
 export async function tryBootstrapAdmin(
@@ -301,22 +409,15 @@ export async function tryBootstrapAdmin(
     nowIso: string;
   },
 ): Promise<boolean> {
-  const claimed = await tryClaimSetupLock(db, params.nowIso);
-  if (!claimed) return false;
-
-  await upsertSettings(
-    db,
-    [
-      ['admin_username', params.username],
-      ['admin_password_hash', params.passwordHash],
-      ['jwt_secret', params.jwtSecret],
-      ['timezone', DEFAULT_TIMEZONE],
-      ['digest_hour', '9'],
-      ['default_currency', DEFAULT_CURRENCY],
-    ],
-    params.nowIso,
-  );
-  return true;
+  return atomicSetupBatch(db, {
+    username: params.username,
+    passwordHash: params.passwordHash,
+    jwtSecret: params.jwtSecret,
+    timezone: DEFAULT_TIMEZONE,
+    digestHour: 9,
+    defaultCurrency: DEFAULT_CURRENCY,
+    nowIso: params.nowIso,
+  });
 }
 
 export async function completeAtomicSetup(
@@ -331,22 +432,7 @@ export async function completeAtomicSetup(
     nowIso: string;
   },
 ): Promise<boolean> {
-  const claimed = await tryClaimSetupLock(db, params.nowIso);
-  if (!claimed) return false;
-
-  await upsertSettings(
-    db,
-    [
-      ['admin_username', params.username],
-      ['admin_password_hash', params.passwordHash],
-      ['jwt_secret', params.jwtSecret],
-      ['timezone', params.timezone],
-      ['digest_hour', params.digestHour === null ? 'null' : String(params.digestHour)],
-      ['default_currency', params.defaultCurrency],
-    ],
-    params.nowIso,
-  );
-  return true;
+  return atomicSetupBatch(db, params);
 }
 
 export async function listSubscriptions(
@@ -499,20 +585,41 @@ export async function acknowledgeSubscription(
   return getSubscriptionById(db, id);
 }
 
+export type RenewInDbResult =
+  | { status: 'ok'; subscription: Subscription }
+  | { status: 'not_found' }
+  | { status: 'not_active' }
+  | { status: 'conflict' };
+
+/**
+ * Optimistic (CAS) renewal: advances `next_billing_date` only when the stored value still equals
+ * `expectedNextBillingDate` and the subscription is still active. The payment record is inserted
+ * ONLY if the conditional update won, so a concurrent renewal or edit cannot produce a phantom
+ * payment/period pair.
+ */
 export async function renewSubscriptionInDb(
   db: D1Database,
   id: string,
+  expectedNextBillingDate: string,
   nextBillingDate: string,
   updatedAt: string,
   payment: PaymentRecord,
-): Promise<Subscription | null> {
-  const updateStmt = db
+): Promise<RenewInDbResult> {
+  const res = await db
     .prepare(
-      'UPDATE subscriptions SET next_billing_date = ?, overdue_acknowledged_at = NULL, updated_at = ? WHERE id = ?',
+      "UPDATE subscriptions SET next_billing_date = ?, overdue_acknowledged_at = NULL, updated_at = ? WHERE id = ? AND next_billing_date = ? AND status = 'active'",
     )
-    .bind(nextBillingDate, updatedAt, id);
+    .bind(nextBillingDate, updatedAt, id, expectedNextBillingDate)
+    .run();
 
-  const insertPayment = db
+  if ((res.meta?.changes ?? 0) === 0) {
+    const current = await getSubscriptionById(db, id);
+    if (!current) return { status: 'not_found' };
+    if (current.status !== 'active') return { status: 'not_active' };
+    return { status: 'conflict' };
+  }
+
+  await db
     .prepare(
       `INSERT INTO payment_records (
         id, subscription_id, paid_at, amount, currency, kind, period_start, period_end, note, created_at
@@ -529,26 +636,44 @@ export async function renewSubscriptionInDb(
       payment.periodEnd,
       payment.note,
       payment.createdAt,
-    );
+    )
+    .run();
 
-  await db.batch([updateStmt, insertPayment]);
-  return getSubscriptionById(db, id);
+  const updated = await getSubscriptionById(db, id);
+  if (!updated) return { status: 'not_found' };
+  return { status: 'ok', subscription: updated };
 }
 
+/**
+ * Optimistic (CAS) auto-advance catch-up: updates `next_billing_date` only when it still equals
+ * `expectedNextBillingDate` (and the subscription is still an active auto_advance sub). Auto payment
+ * records are inserted ONLY if the update won. Each auto payment's `paidAt` is stamped at local noon
+ * of its own period start date (the due date of that cycle) so monthly/yearly spend analytics attribute
+ * catch-up payments to the correct periods instead of the catch-up run date.
+ */
 export async function applyAutoAdvanceInDb(
   db: D1Database,
   subscriptionId: string,
+  expectedNextBillingDate: string,
   nextBillingDate: string,
   nowIso: string,
   autoPayments: AutoAdvancePaymentDraft[],
-): Promise<void> {
-  const statements: D1PreparedStatement[] = [
-    db
-      .prepare(
-        'UPDATE subscriptions SET next_billing_date = ?, overdue_acknowledged_at = NULL, updated_at = ? WHERE id = ?',
-      )
-      .bind(nextBillingDate, nowIso, subscriptionId),
-  ];
+  timezone: string = DEFAULT_TIMEZONE,
+): Promise<boolean> {
+  const res = await db
+    .prepare(
+      "UPDATE subscriptions SET next_billing_date = ?, overdue_acknowledged_at = NULL, updated_at = ? WHERE id = ? AND next_billing_date = ? AND status = 'active' AND renewal_policy = 'auto_advance'",
+    )
+    .bind(nextBillingDate, nowIso, subscriptionId, expectedNextBillingDate)
+    .run();
+
+  if ((res.meta?.changes ?? 0) === 0) {
+    return false;
+  }
+
+  if (autoPayments.length === 0) {
+    return true;
+  }
 
   const insertPaymentStmt = db.prepare(
     `INSERT OR IGNORE INTO payment_records (
@@ -556,22 +681,20 @@ export async function applyAutoAdvanceInDb(
     ) VALUES (?, ?, ?, ?, ?, 'auto', ?, ?, '', ?)`,
   );
 
-  for (const draft of autoPayments) {
-    statements.push(
-      insertPaymentStmt.bind(
-        crypto.randomUUID(),
-        subscriptionId,
-        nowIso,
-        draft.amount,
-        draft.currency,
-        draft.periodStart,
-        draft.periodEnd,
-        nowIso,
-      ),
-    );
-  }
-
+  const statements = autoPayments.map((draft) =>
+    insertPaymentStmt.bind(
+      crypto.randomUUID(),
+      subscriptionId,
+      localNoonIsoForYmd(draft.periodStart, timezone),
+      draft.amount,
+      draft.currency,
+      draft.periodStart,
+      draft.periodEnd,
+      nowIso,
+    ),
+  );
   await db.batch(statements);
+  return true;
 }
 
 export async function listPaymentsBySubscription(
@@ -579,7 +702,9 @@ export async function listPaymentsBySubscription(
   subscriptionId: string,
 ): Promise<PaymentRecord[]> {
   const result = await db
-    .prepare('SELECT * FROM payment_records WHERE subscription_id = ? ORDER BY paid_at DESC, created_at DESC')
+    .prepare(
+      'SELECT * FROM payment_records WHERE subscription_id = ? ORDER BY paid_at DESC, created_at DESC, id DESC',
+    )
     .bind(subscriptionId)
     .all<RawPaymentRow>();
   return result.results.map(mapPaymentRow);
@@ -587,7 +712,7 @@ export async function listPaymentsBySubscription(
 
 export async function listAllPayments(db: D1Database): Promise<PaymentRecord[]> {
   const result = await db
-    .prepare('SELECT * FROM payment_records ORDER BY paid_at DESC, created_at DESC')
+    .prepare('SELECT * FROM payment_records ORDER BY paid_at DESC, created_at DESC, id DESC')
     .all<RawPaymentRow>();
   return result.results.map(mapPaymentRow);
 }
@@ -767,9 +892,53 @@ export async function insertSchedulerRun(db: D1Database, run: SchedulerRunRecord
     .run();
 }
 
+export interface PaginationCursor {
+  timestamp: string;
+  id: string;
+}
+
+function encodePaginationCursor(timestamp: string, id: string): string {
+  const bytes = new TextEncoder().encode(JSON.stringify({ t: timestamp, i: id }));
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+/**
+ * Decodes the opaque `nextBefore` cursor produced by listDeliveryLogs/listSchedulerRuns. The cursor
+ * encodes a composite (timestamp, id) keyset so rows sharing the same timestamp paginate without
+ * duplicates or gaps. Legacy ISO-timestamp cursors are accepted for backwards compatibility
+ * (equivalent to "strictly before that timestamp"). Returns null for malformed cursors.
+ */
+export function parsePaginationCursor(raw: string): PaginationCursor | null {
+  if (!raw || typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  try {
+    const padded = trimmed.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (trimmed.length % 4)) % 4);
+    const binary = atob(padded);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    const parsed = JSON.parse(new TextDecoder().decode(bytes)) as { t?: unknown; i?: unknown };
+    if (parsed && typeof parsed.t === 'string' && typeof parsed.i === 'string') {
+      return { timestamp: parsed.t, id: parsed.i };
+    }
+  } catch {
+    // Not an opaque composite cursor; fall through to legacy ISO timestamp handling.
+  }
+  if (isValidIsoTimestamp(trimmed)) {
+    return { timestamp: trimmed, id: '' };
+  }
+  return null;
+}
+
 export async function getLatestSchedulerRun(db: D1Database): Promise<SchedulerRunRecord | null> {
   const row = await db
-    .prepare('SELECT * FROM scheduler_runs ORDER BY started_at DESC LIMIT 1')
+    .prepare('SELECT * FROM scheduler_runs ORDER BY started_at DESC, id DESC LIMIT 1')
     .first<RawSchedulerRunRow>();
   return row ? mapSchedulerRunRow(row) : null;
 }
@@ -780,20 +949,28 @@ export async function listDeliveryLogs(
 ): Promise<PaginatedResult<DeliveryLogRecord>> {
   const limit = Math.min(Math.max(options.limit ?? 30, 1), 100);
   const fetchLimit = limit + 1;
-  const rows = options.before
-    ? await db
-        .prepare('SELECT * FROM delivery_logs WHERE created_at < ? ORDER BY created_at DESC LIMIT ?')
-        .bind(options.before, fetchLimit)
-        .all<RawDeliveryLogRow>()
-    : await db
-        .prepare('SELECT * FROM delivery_logs ORDER BY created_at DESC LIMIT ?')
-        .bind(fetchLimit)
-        .all<RawDeliveryLogRow>();
+  let rows: D1Result<RawDeliveryLogRow>;
+  if (options.before) {
+    const cursor = parsePaginationCursor(options.before);
+    if (!cursor) throw new RangeError('Invalid pagination cursor');
+    rows = await db
+      .prepare(
+        'SELECT * FROM delivery_logs WHERE (created_at < ? OR (created_at = ? AND id < ?)) ORDER BY created_at DESC, id DESC LIMIT ?',
+      )
+      .bind(cursor.timestamp, cursor.timestamp, cursor.id, fetchLimit)
+      .all<RawDeliveryLogRow>();
+  } else {
+    rows = await db
+      .prepare('SELECT * FROM delivery_logs ORDER BY created_at DESC, id DESC LIMIT ?')
+      .bind(fetchLimit)
+      .all<RawDeliveryLogRow>();
+  }
 
   const hasMore = rows.results.length > limit;
   const sliced = hasMore ? rows.results.slice(0, limit) : rows.results;
   const items = sliced.map(mapDeliveryLogRow);
-  const nextBefore = hasMore && items.length > 0 ? items[items.length - 1].createdAt : null;
+  const last = items.length > 0 ? items[items.length - 1] : null;
+  const nextBefore = hasMore && last ? encodePaginationCursor(last.createdAt, last.id) : null;
   return { items, nextBefore, hasMore };
 }
 
@@ -803,20 +980,28 @@ export async function listSchedulerRuns(
 ): Promise<PaginatedResult<SchedulerRunRecord>> {
   const limit = Math.min(Math.max(options.limit ?? 30, 1), 100);
   const fetchLimit = limit + 1;
-  const rows = options.before
-    ? await db
-        .prepare('SELECT * FROM scheduler_runs WHERE started_at < ? ORDER BY started_at DESC LIMIT ?')
-        .bind(options.before, fetchLimit)
-        .all<RawSchedulerRunRow>()
-    : await db
-        .prepare('SELECT * FROM scheduler_runs ORDER BY started_at DESC LIMIT ?')
-        .bind(fetchLimit)
-        .all<RawSchedulerRunRow>();
+  let rows: D1Result<RawSchedulerRunRow>;
+  if (options.before) {
+    const cursor = parsePaginationCursor(options.before);
+    if (!cursor) throw new RangeError('Invalid pagination cursor');
+    rows = await db
+      .prepare(
+        'SELECT * FROM scheduler_runs WHERE (started_at < ? OR (started_at = ? AND id < ?)) ORDER BY started_at DESC, id DESC LIMIT ?',
+      )
+      .bind(cursor.timestamp, cursor.timestamp, cursor.id, fetchLimit)
+      .all<RawSchedulerRunRow>();
+  } else {
+    rows = await db
+      .prepare('SELECT * FROM scheduler_runs ORDER BY started_at DESC, id DESC LIMIT ?')
+      .bind(fetchLimit)
+      .all<RawSchedulerRunRow>();
+  }
 
   const hasMore = rows.results.length > limit;
   const sliced = hasMore ? rows.results.slice(0, limit) : rows.results;
   const items = sliced.map(mapSchedulerRunRow);
-  const nextBefore = hasMore && items.length > 0 ? items[items.length - 1].startedAt : null;
+  const last = items.length > 0 ? items[items.length - 1] : null;
+  const nextBefore = hasMore && last ? encodePaginationCursor(last.startedAt, last.id) : null;
   return { items, nextBefore, hasMore };
 }
 
@@ -828,12 +1013,12 @@ export async function pruneOldLogsAndDedupe(db: D1Database, nowIso: string): Pro
     db.prepare('DELETE FROM reminder_dedupe WHERE expires_at < ?').bind(nowIso),
     db
       .prepare(
-        'DELETE FROM delivery_logs WHERE created_at < ? OR id NOT IN (SELECT id FROM delivery_logs ORDER BY created_at DESC LIMIT 1000)',
+        'DELETE FROM delivery_logs WHERE created_at < ? OR id NOT IN (SELECT id FROM delivery_logs ORDER BY created_at DESC, id DESC LIMIT 1000)',
       )
       .bind(cutoffIso),
     db
       .prepare(
-        'DELETE FROM scheduler_runs WHERE started_at < ? OR id NOT IN (SELECT id FROM scheduler_runs ORDER BY started_at DESC LIMIT 500)',
+        'DELETE FROM scheduler_runs WHERE started_at < ? OR id NOT IN (SELECT id FROM scheduler_runs ORDER BY started_at DESC, id DESC LIMIT 500)',
       )
       .bind(cutoffIso),
   ]);
@@ -953,6 +1138,417 @@ export async function exportBackupData(
   };
 }
 
+function requireBackupString(
+  value: unknown,
+  label: string,
+  minLength: number,
+  maxLength: number,
+): string {
+  if (typeof value !== 'string') {
+    throw new Error(`${label} must be a string`);
+  }
+  const trimmed = value.trim();
+  if (trimmed.length < minLength || trimmed.length > maxLength) {
+    throw new Error(`${label} must be between ${minLength} and ${maxLength} characters`);
+  }
+  return trimmed;
+}
+
+function validateBackupSettings(raw: unknown): BackupPayload['settings'] {
+  if (!isPlainObject(raw)) {
+    throw new Error('Backup settings must be an object');
+  }
+  const timezoneRaw = raw.timezone;
+  if (typeof timezoneRaw !== 'string' || !isValidTimezone(timezoneRaw.trim())) {
+    throw new Error('Invalid timezone in backup settings');
+  }
+  const currencyRaw = raw.defaultCurrency;
+  if (typeof currencyRaw !== 'string') {
+    throw new Error('Invalid defaultCurrency in backup settings');
+  }
+  const defaultCurrency = currencyRaw.trim().toUpperCase();
+  if (!(SUPPORTED_CURRENCIES as readonly string[]).includes(defaultCurrency)) {
+    throw new Error(`Unsupported defaultCurrency in backup settings: ${currencyRaw}`);
+  }
+  const digestHour = raw.digestHour;
+  if (
+    digestHour !== null &&
+    !(
+      typeof digestHour === 'number' &&
+      Number.isInteger(digestHour) &&
+      digestHour >= 0 &&
+      digestHour <= 23
+    )
+  ) {
+    throw new Error('Invalid digestHour in backup settings');
+  }
+  return { timezone: timezoneRaw.trim(), digestHour, defaultCurrency };
+}
+
+function resolveBackupCurrency(value: unknown, label: string, fallback: string): string {
+  if (value === undefined || value === '') return fallback;
+  if (value === null || typeof value !== 'string') {
+    throw new Error(`${label} must be a currency code string`);
+  }
+  const code = value.trim().toUpperCase();
+  if (!(SUPPORTED_CURRENCIES as readonly string[]).includes(code)) {
+    throw new Error(`Unsupported currency in ${label}: ${value}`);
+  }
+  return code;
+}
+
+function resolveBackupAmount(value: unknown, label: string): number | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+    throw new Error(`${label} must be a finite non-negative number or null`);
+  }
+  return value;
+}
+
+function resolveOptionalIso(value: unknown, label: string, fallback: string): string {
+  if (value === undefined) return fallback;
+  if (!isValidIsoTimestamp(value)) {
+    throw new Error(`${label} must be an ISO 8601 timestamp`);
+  }
+  return value;
+}
+
+function validateBackupSubscriptions(raw: unknown, defaultCurrency: string, nowIso: string): Subscription[] {
+  if (!Array.isArray(raw)) {
+    throw new Error('Backup must include subscriptions and payments arrays');
+  }
+  const seenIds = new Set<string>();
+  const subscriptions: Subscription[] = [];
+
+  for (const item of raw) {
+    if (!isPlainObject(item)) {
+      throw new Error('Invalid subscription entry in backup');
+    }
+    const id = requireBackupString(item.id, 'subscription id', 1, 128);
+    if (seenIds.has(id)) {
+      throw new Error(`Duplicate subscription id in backup: ${id}`);
+    }
+    seenIds.add(id);
+
+    const name = requireBackupString(item.name, `subscription ${id} name`, 1, 120);
+
+    let category = '';
+    if (item.category !== undefined) {
+      if (typeof item.category !== 'string') {
+        throw new Error(`subscription ${id} category must be a string`);
+      }
+      if (item.category.length > 60) {
+        throw new Error(`subscription ${id} category must be at most 60 characters`);
+      }
+      category = item.category;
+    }
+
+    let notes = '';
+    if (item.notes !== undefined) {
+      if (typeof item.notes !== 'string') {
+        throw new Error(`subscription ${id} notes must be a string`);
+      }
+      if (item.notes.length > 500) {
+        throw new Error(`subscription ${id} notes must be at most 500 characters`);
+      }
+      notes = item.notes;
+    }
+
+    const status = item.status;
+    if (status !== 'active' && status !== 'paused' && status !== 'canceled') {
+      throw new Error(`Invalid status in backup subscription ${id}`);
+    }
+    const renewalPolicy = item.renewalPolicy;
+    if (
+      renewalPolicy !== 'auto_advance' &&
+      renewalPolicy !== 'manual_renew' &&
+      renewalPolicy !== 'reset_on_pay'
+    ) {
+      throw new Error(`Invalid renewalPolicy in backup subscription ${id}`);
+    }
+    const calendarType = item.calendarType;
+    if (calendarType !== 'solar' && calendarType !== 'lunar') {
+      throw new Error(`Invalid calendarType in backup subscription ${id}`);
+    }
+    const intervalValue = item.intervalValue;
+    if (
+      typeof intervalValue !== 'number' ||
+      !Number.isInteger(intervalValue) ||
+      intervalValue < 1 ||
+      intervalValue > 1000
+    ) {
+      throw new Error(`Invalid intervalValue in backup subscription ${id}`);
+    }
+    const intervalUnit = item.intervalUnit;
+    if (intervalUnit !== 'day' && intervalUnit !== 'month' && intervalUnit !== 'year') {
+      throw new Error(`Invalid intervalUnit in backup subscription ${id}`);
+    }
+
+    let endOfMonthRaw = false;
+    if (item.endOfMonth !== undefined) {
+      if (typeof item.endOfMonth !== 'boolean') {
+        throw new Error(`subscription ${id} endOfMonth must be a boolean`);
+      }
+      endOfMonthRaw = item.endOfMonth;
+    }
+    const endOfMonth = calendarType === 'solar' && intervalUnit === 'month' ? endOfMonthRaw : false;
+
+    const isSupportedDate = calendarType === 'lunar' ? isSupportedLunarYmd : isSupportedSolarYmd;
+    let startDate: string | null = null;
+    if (item.startDate !== undefined && item.startDate !== null && item.startDate !== '') {
+      if (typeof item.startDate !== 'string' || !isValidYmd(item.startDate)) {
+        throw new Error(`Invalid startDate in backup subscription ${id}`);
+      }
+      if (!isSupportedDate(item.startDate)) {
+        throw new Error(
+          `startDate in backup subscription ${id} is outside the supported ${calendarType} date range (1900-2100)`,
+        );
+      }
+      startDate = item.startDate;
+    }
+    if (typeof item.nextBillingDate !== 'string' || !isValidYmd(item.nextBillingDate)) {
+      throw new Error(`Invalid nextBillingDate in backup subscription ${id}`);
+    }
+    if (!isSupportedDate(item.nextBillingDate)) {
+      throw new Error(
+        `nextBillingDate in backup subscription ${id} is outside the supported ${calendarType} date range (1900-2100)`,
+      );
+    }
+    const nextBillingDate = item.nextBillingDate;
+
+    const amount = resolveBackupAmount(item.amount, `subscription ${id} amount`);
+    const currency = resolveBackupCurrency(
+      item.currency,
+      `subscription ${id} currency`,
+      defaultCurrency,
+    );
+
+    let reminderOffsetsDays = [7, 3, 1, 0];
+    if (item.reminderOffsetsDays !== undefined) {
+      try {
+        reminderOffsetsDays = normalizeReminderOffsets(item.reminderOffsetsDays);
+      } catch (err) {
+        throw new Error(
+          `Invalid reminderOffsetsDays in backup subscription ${id}: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    }
+
+    let overdueRepeatHours: number | null = null;
+    if (item.overdueRepeatHours !== undefined && item.overdueRepeatHours !== null) {
+      try {
+        overdueRepeatHours = validateOverdueRepeatHours(item.overdueRepeatHours);
+      } catch (err) {
+        throw new Error(
+          `Invalid overdueRepeatHours in backup subscription ${id}: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    }
+
+    let overdueAcknowledgedAt: string | null = null;
+    if (
+      item.overdueAcknowledgedAt !== undefined &&
+      item.overdueAcknowledgedAt !== null &&
+      item.overdueAcknowledgedAt !== ''
+    ) {
+      if (!isValidIsoTimestamp(item.overdueAcknowledgedAt)) {
+        throw new Error(`Invalid overdueAcknowledgedAt in backup subscription ${id}`);
+      }
+      overdueAcknowledgedAt = item.overdueAcknowledgedAt;
+    }
+
+    const createdAt = resolveOptionalIso(
+      item.createdAt,
+      `subscription ${id} createdAt`,
+      nowIso,
+    );
+    const updatedAt = resolveOptionalIso(
+      item.updatedAt,
+      `subscription ${id} updatedAt`,
+      nowIso,
+    );
+
+    subscriptions.push({
+      id,
+      name,
+      category,
+      status,
+      renewalPolicy,
+      calendarType,
+      intervalValue,
+      intervalUnit,
+      endOfMonth,
+      startDate,
+      nextBillingDate,
+      amount,
+      currency,
+      reminderOffsetsDays,
+      overdueRepeatHours,
+      overdueAcknowledgedAt,
+      notes,
+      createdAt,
+      updatedAt,
+    });
+  }
+
+  return subscriptions;
+}
+
+function validateBackupPayments(
+  raw: unknown,
+  allowedSubIds: Set<string>,
+  defaultCurrency: string,
+  nowIso: string,
+): PaymentRecord[] {
+  if (!Array.isArray(raw)) {
+    throw new Error('Backup must include subscriptions and payments arrays');
+  }
+  const seenIds = new Set<string>();
+  const payments: PaymentRecord[] = [];
+
+  for (const item of raw) {
+    if (!isPlainObject(item)) {
+      throw new Error('Invalid payment entry in backup');
+    }
+    const id = requireBackupString(item.id, 'payment id', 1, 128);
+    if (seenIds.has(id)) {
+      throw new Error(`Duplicate payment id in backup: ${id}`);
+    }
+    seenIds.add(id);
+
+    const subscriptionId = requireBackupString(
+      item.subscriptionId,
+      `payment ${id} subscriptionId`,
+      1,
+      128,
+    );
+    if (!allowedSubIds.has(subscriptionId)) {
+      throw new Error(`Payment ${id} references missing subscription ${subscriptionId}`);
+    }
+
+    const paidAtRaw = item.paidAt;
+    if (!isValidIsoTimestamp(paidAtRaw)) {
+      throw new Error(`Invalid paidAt timestamp in backup payment ${id}`);
+    }
+    if (typeof item.periodStart !== 'string' || !isValidYmd(item.periodStart)) {
+      throw new Error(`Invalid periodStart in backup payment ${id}`);
+    }
+    if (typeof item.periodEnd !== 'string' || !isValidYmd(item.periodEnd)) {
+      throw new Error(`Invalid periodEnd in backup payment ${id}`);
+    }
+    const kind = item.kind;
+    if (kind !== 'initial' && kind !== 'manual' && kind !== 'auto') {
+      throw new Error(`Invalid payment kind in backup payment ${id}`);
+    }
+    const amount = resolveBackupAmount(item.amount, `payment ${id} amount`);
+    const currency = resolveBackupCurrency(item.currency, `payment ${id} currency`, defaultCurrency);
+
+    let note = '';
+    if (item.note !== undefined) {
+      if (typeof item.note !== 'string') {
+        throw new Error(`payment ${id} note must be a string`);
+      }
+      if (item.note.length > 500) {
+        throw new Error(`payment ${id} note must be at most 500 characters`);
+      }
+      note = item.note;
+    }
+    const createdAt = resolveOptionalIso(item.createdAt, `payment ${id} createdAt`, nowIso);
+
+    payments.push({
+      id,
+      subscriptionId,
+      paidAt: paidAtRaw,
+      amount,
+      currency,
+      kind,
+      periodStart: item.periodStart,
+      periodEnd: item.periodEnd,
+      note,
+      createdAt,
+    });
+  }
+
+  return payments;
+}
+
+async function validateBackupChannels(
+  raw: unknown,
+  mode: 'merge' | 'replace',
+  existingChannelMap: Map<ChannelId, ChannelRow>,
+  nowIso: string,
+): Promise<Array<{ id: ChannelId; enabled: boolean; config: Record<string, unknown>; updatedAt: string }>> {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw)) {
+    throw new Error('Backup channels must be an array');
+  }
+  const channels: Array<{
+    id: ChannelId;
+    enabled: boolean;
+    config: Record<string, unknown>;
+    updatedAt: string;
+  }> = [];
+
+  for (const item of raw) {
+    if (!isPlainObject(item)) {
+      throw new Error('Invalid channel entry in backup');
+    }
+    const rawId = item.id;
+    if (typeof rawId !== 'string' || !isChannelId(rawId)) {
+      throw new Error(`Invalid notification channel id in backup: ${String(rawId)}`);
+    }
+    const id = rawId;
+
+    let enabled = false;
+    if (item.enabled !== undefined) {
+      if (typeof item.enabled !== 'boolean') {
+        throw new Error(`channel ${id} enabled must be a boolean`);
+      }
+      enabled = item.enabled;
+    }
+
+    let configRaw: Record<string, unknown> = {};
+    if (item.config !== undefined) {
+      if (!isPlainObject(item.config)) {
+        throw new Error(`channel ${id} config must be an object`);
+      }
+      configRaw = item.config;
+    }
+
+    let updatedAt = nowIso;
+    // Exported backups include never-configured channels with `updatedAt: null`.
+    if (item.updatedAt !== undefined && item.updatedAt !== null && item.updatedAt !== '') {
+      if (!isValidIsoTimestamp(item.updatedAt)) {
+        throw new Error(`channel ${id} updatedAt must be an ISO 8601 timestamp`);
+      }
+      updatedAt = item.updatedAt;
+    }
+
+    const prev = mode === 'merge' ? existingChannelMap.get(id)?.config ?? {} : {};
+    const mergedConfig = mergeChannelConfig(id, configRaw, prev);
+
+    for (const field of booleanConfigFields(id)) {
+      const val = mergedConfig[field];
+      if (val !== undefined && typeof val !== 'boolean') {
+        throw new Error(`channel ${id} config.${field} must be a boolean`);
+      }
+    }
+
+    // Validate SSRF constraints on all URL-bearing fields before executing db.batch(...)
+    const meta = CHANNEL_META[id];
+    for (const urlField of meta.urlFields) {
+      const val = mergedConfig[urlField];
+      if (typeof val === 'string' && val.trim().length > 0) {
+        await validateExternalUrlAsync(val, urlField);
+      }
+    }
+
+    channels.push({ id, enabled, config: mergedConfig, updatedAt });
+  }
+
+  return channels;
+}
+
 export async function restoreBackupData(
   db: D1Database,
   backup: BackupPayload,
@@ -960,59 +1556,53 @@ export async function restoreBackupData(
   allowEmpty = false,
   nowIso = new Date().toISOString(),
 ): Promise<{ subscriptions: number; payments: number; channels: number }> {
-  if (!backup || typeof backup !== 'object') {
+  if (!isPlainObject(backup)) {
     throw new Error('Invalid backup payload');
   }
-  if (!Array.isArray(backup.subscriptions) || !Array.isArray(backup.payments)) {
+  const raw = backup as unknown as Record<string, unknown>;
+
+  if (raw.version !== 4) {
+    throw new Error(`Unsupported backup version: ${String(raw.version)}`);
+  }
+  if (raw.exportedAt !== undefined && !isValidIsoTimestamp(raw.exportedAt)) {
+    throw new Error('Invalid exportedAt timestamp in backup');
+  }
+
+  const settings = validateBackupSettings(raw.settings);
+
+  if (!Array.isArray(raw.subscriptions) || !Array.isArray(raw.payments)) {
     throw new Error('Backup must include subscriptions and payments arrays');
   }
-  if (mode === 'replace' && backup.subscriptions.length === 0 && !allowEmpty) {
+  if (mode === 'replace' && raw.subscriptions.length === 0 && allowEmpty !== true) {
     throw new Error('Refusing empty replace restore without allowEmpty=true');
   }
 
-  // Validate subscriptions & payments up front before executing batch
-  const subIds = new Set<string>();
-  for (const sub of backup.subscriptions) {
-    if (!sub.id || !sub.name || !isValidYmd(sub.nextBillingDate)) {
-      throw new Error(`Invalid subscription in backup: ${sub?.id ?? 'unknown'}`);
-    }
-    if (sub.startDate !== null && sub.startDate !== undefined && !isValidYmd(sub.startDate)) {
-      throw new Error(`Invalid startDate in backup subscription ${sub.id}`);
-    }
-    if (!['active', 'paused', 'canceled'].includes(sub.status)) {
-      throw new Error(`Invalid status in backup subscription ${sub.id}`);
-    }
-    if (!['auto_advance', 'manual_renew', 'reset_on_pay'].includes(sub.renewalPolicy)) {
-      throw new Error(`Invalid renewalPolicy in backup subscription ${sub.id}`);
-    }
-    if (!['solar', 'lunar'].includes(sub.calendarType)) {
-      throw new Error(`Invalid calendarType in backup subscription ${sub.id}`);
-    }
-    if (!Number.isInteger(sub.intervalValue) || sub.intervalValue < 1 || sub.intervalValue > 1000) {
-      throw new Error(`Invalid intervalValue in backup subscription ${sub.id}`);
-    }
-    if (!['day', 'month', 'year'].includes(sub.intervalUnit)) {
-      throw new Error(`Invalid intervalUnit in backup subscription ${sub.id}`);
-    }
-    normalizeReminderOffsets(sub.reminderOffsetsDays ?? [7, 3, 1, 0]);
-    validateOverdueRepeatHours(sub.overdueRepeatHours ?? null);
-    subIds.add(sub.id);
-  }
-
-  for (const p of backup.payments) {
-    if (!p.id || !p.subscriptionId || !isValidYmd(p.periodStart) || !isValidYmd(p.periodEnd)) {
-      throw new Error(`Invalid payment record in backup: ${p?.id ?? 'unknown'}`);
-    }
-    if (!['initial', 'manual', 'auto'].includes(p.kind)) {
-      throw new Error(`Invalid payment kind in backup: ${p.id}`);
-    }
-    if (mode === 'replace' && !subIds.has(p.subscriptionId)) {
-      throw new Error(`Payment ${p.id} references missing subscription ${p.subscriptionId}`);
+  // Validate subscriptions & payments up front before executing db.batch
+  const subscriptions = validateBackupSubscriptions(
+    raw.subscriptions,
+    settings.defaultCurrency,
+    nowIso,
+  );
+  const subIds = new Set(subscriptions.map((s) => s.id));
+  if (mode === 'merge') {
+    // Merge restores may attach payments to subscriptions that already exist in the database.
+    const existing = await db
+      .prepare('SELECT id FROM subscriptions')
+      .all<{ id: string }>();
+    for (const row of existing.results) {
+      if (typeof row.id === 'string') subIds.add(row.id);
     }
   }
+  const payments = validateBackupPayments(
+    raw.payments,
+    subIds,
+    settings.defaultCurrency,
+    nowIso,
+  );
 
   const existingChannels = await listChannels(db);
   const existingChannelMap = new Map(existingChannels.map((c) => [c.id, c]));
+  const channels = await validateBackupChannels(raw.channels, mode, existingChannelMap, nowIso);
 
   const statements: D1PreparedStatement[] = [];
 
@@ -1023,34 +1613,18 @@ export async function restoreBackupData(
     statements.push(db.prepare('DELETE FROM reminder_dedupe'));
   }
 
-  if (backup.settings) {
-    const tz =
-      typeof backup.settings.timezone === 'string' && isValidTimezone(backup.settings.timezone)
-        ? backup.settings.timezone
-        : DEFAULT_TIMEZONE;
-    const currency =
-      typeof backup.settings.defaultCurrency === 'string' &&
-      (SUPPORTED_CURRENCIES as readonly string[]).includes(backup.settings.defaultCurrency.toUpperCase())
-        ? backup.settings.defaultCurrency.toUpperCase()
-        : DEFAULT_CURRENCY;
-    const digestHour =
-      backup.settings.digestHour === null ||
-      (typeof backup.settings.digestHour === 'number' &&
-        Number.isInteger(backup.settings.digestHour) &&
-        backup.settings.digestHour >= 0 &&
-        backup.settings.digestHour <= 23)
-        ? backup.settings.digestHour
-        : 9;
-
-    const settingStmt = db.prepare(
-      'INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at',
-    );
-    statements.push(settingStmt.bind('timezone', tz, nowIso));
-    statements.push(settingStmt.bind('default_currency', currency, nowIso));
-    statements.push(
-      settingStmt.bind('digest_hour', digestHour === null ? 'null' : String(digestHour), nowIso),
-    );
-  }
+  const settingStmt = db.prepare(
+    'INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at',
+  );
+  statements.push(settingStmt.bind('timezone', settings.timezone, nowIso));
+  statements.push(settingStmt.bind('default_currency', settings.defaultCurrency, nowIso));
+  statements.push(
+    settingStmt.bind(
+      'digest_hour',
+      settings.digestHour === null ? 'null' : String(settings.digestHour),
+      nowIso,
+    ),
+  );
 
   const subUpsert = db.prepare(
     `INSERT INTO subscriptions (
@@ -1078,30 +1652,28 @@ export async function restoreBackupData(
       updated_at = excluded.updated_at`,
   );
 
-  for (const sub of backup.subscriptions) {
-    const offsets = normalizeReminderOffsets(sub.reminderOffsetsDays ?? [7, 3, 1, 0]);
-    const eom = sub.calendarType === 'solar' && sub.intervalUnit === 'month' && Boolean(sub.endOfMonth);
+  for (const sub of subscriptions) {
     statements.push(
       subUpsert.bind(
         sub.id,
         sub.name,
-        sub.category ?? '',
+        sub.category,
         sub.status,
         sub.renewalPolicy,
         sub.calendarType,
         sub.intervalValue,
         sub.intervalUnit,
-        eom ? 1 : 0,
-        sub.startDate ?? null,
+        sub.endOfMonth ? 1 : 0,
+        sub.startDate,
         sub.nextBillingDate,
-        sub.amount ?? null,
-        (sub.currency || DEFAULT_CURRENCY).toUpperCase(),
-        JSON.stringify(offsets),
-        sub.overdueRepeatHours ?? null,
-        sub.overdueAcknowledgedAt ?? null,
-        sub.notes ?? '',
-        sub.createdAt || nowIso,
-        sub.updatedAt || nowIso,
+        sub.amount,
+        sub.currency,
+        JSON.stringify(sub.reminderOffsetsDays),
+        sub.overdueRepeatHours,
+        sub.overdueAcknowledgedAt,
+        sub.notes,
+        sub.createdAt,
+        sub.updatedAt,
       ),
     );
   }
@@ -1120,55 +1692,21 @@ export async function restoreBackupData(
       note = excluded.note`,
   );
 
-  for (const p of backup.payments) {
+  for (const p of payments) {
     statements.push(
       paymentUpsert.bind(
         p.id,
         p.subscriptionId,
         p.paidAt,
-        p.amount ?? null,
-        (p.currency || DEFAULT_CURRENCY).toUpperCase(),
+        p.amount,
+        p.currency,
         p.kind,
         p.periodStart,
         p.periodEnd,
-        p.note ?? '',
-        p.createdAt || nowIso,
+        p.note,
+        p.createdAt,
       ),
     );
-  }
-
-  const channelsInput = Array.isArray(backup.channels) ? backup.channels : [];
-  const preparedChannels: Array<{
-    id: ChannelId;
-    enabled: boolean;
-    config: Record<string, unknown>;
-    updatedAt: string;
-  }> = [];
-
-  for (const ch of channelsInput) {
-    if (!ch || !isChannelId(ch.id)) continue;
-    const prev = mode === 'merge' ? existingChannelMap.get(ch.id)?.config ?? {} : {};
-    const mergedConfig = mergeChannelConfig(
-      ch.id,
-      (ch.config && typeof ch.config === 'object' ? ch.config : {}) as Record<string, unknown>,
-      prev,
-    );
-
-    // Validate SSRF constraints on all URL-bearing fields before executing db.batch(...)
-    const meta = CHANNEL_META[ch.id];
-    for (const urlField of meta.urlFields) {
-      const val = mergedConfig[urlField];
-      if (typeof val === 'string' && val.trim().length > 0) {
-        validateExternalUrl(val, urlField);
-      }
-    }
-
-    preparedChannels.push({
-      id: ch.id,
-      enabled: Boolean(ch.enabled),
-      config: mergedConfig,
-      updatedAt: ch.updatedAt || nowIso,
-    });
   }
 
   const channelUpsert = db.prepare(
@@ -1179,9 +1717,8 @@ export async function restoreBackupData(
        config_json = excluded.config_json,
        updated_at = excluded.updated_at`,
   );
-
   let restoredChannels = 0;
-  for (const ch of preparedChannels) {
+  for (const ch of channels) {
     statements.push(
       channelUpsert.bind(ch.id, ch.enabled ? 1 : 0, JSON.stringify(ch.config), ch.updatedAt),
     );
@@ -1193,8 +1730,8 @@ export async function restoreBackupData(
   }
 
   return {
-    subscriptions: backup.subscriptions.length,
-    payments: backup.payments.length,
+    subscriptions: subscriptions.length,
+    payments: payments.length,
     channels: restoredChannels,
   };
 }

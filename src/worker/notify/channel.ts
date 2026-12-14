@@ -1,8 +1,10 @@
 import type { ChannelId } from '../../domain/types';
+import { safeFetchWithRedirects } from './ssrf';
 
 export const SECRET_MASK = '********';
 export const DEFAULT_FETCH_TIMEOUT_MS = 10_000;
 export const MAX_EXCERPT_LENGTH = 240;
+export const MAX_RESPONSE_EXCERPT_BYTES = 16 * 1024;
 
 export interface NotificationMessage {
   title: string;
@@ -140,6 +142,11 @@ export function isChannelId(value: string): value is ChannelId {
   return (ALL_CHANNEL_IDS as readonly string[]).includes(value);
 }
 
+export function booleanConfigFields(id: ChannelId): string[] {
+  const defaults = CHANNEL_META[id].defaults;
+  return Object.keys(defaults).filter((key) => typeof defaults[key] === 'boolean');
+}
+
 export function maskChannelConfig(
   id: ChannelId,
   rawConfig: Record<string, unknown>,
@@ -229,7 +236,26 @@ export function collectConfigSecrets(
       secrets.push(val.trim());
     }
   }
+  // URL query parameter values (e.g. WeCom `?key=...`) are credential material too: collect them
+  // so responses/errors echoing only the query value still get redacted.
+  for (const val of Object.values(rawConfig)) {
+    if (typeof val !== 'string') continue;
+    collectUrlQuerySecrets(val, secrets);
+  }
   return secrets;
+}
+
+function collectUrlQuerySecrets(value: string, out: string[]): void {
+  const trimmed = value.trim();
+  if (!/^https?:\/\//i.test(trimmed)) return;
+  try {
+    const url = new URL(trimmed);
+    for (const [, paramValue] of url.searchParams) {
+      if (paramValue.trim().length > 0) out.push(paramValue);
+    }
+  } catch {
+    // Not a parseable URL; treat as plain value elsewhere.
+  }
 }
 
 export function redactSecrets(input: string, secrets: readonly string[]): string {
@@ -237,24 +263,40 @@ export function redactSecrets(input: string, secrets: readonly string[]): string
   let out = input;
 
   const variants = new Set<string>();
+  const addVariant = (value: string) => {
+    // Explicit secrets are redacted regardless of length ("short explicit secrets"); only empty
+    // strings are ignored.
+    if (value.length === 0) return;
+    variants.add(value);
+  };
   for (const rawSecret of secrets) {
+    if (typeof rawSecret !== 'string') continue;
     const secret = rawSecret.trim();
-    if (secret.length < 4) continue;
-    variants.add(secret);
+    if (secret.length === 0) continue;
+    addVariant(secret);
 
     const encoded = encodeURIComponent(secret);
-    if (encoded.length >= 4) {
-      variants.add(encoded);
-    }
+    addVariant(encoded);
 
     const jsonEscaped = JSON.stringify(secret).slice(1, -1);
-    if (jsonEscaped.length >= 4) {
-      variants.add(jsonEscaped);
+    addVariant(jsonEscaped);
+
+    // If the secret itself is a URL, also redact its query values (debug builds/URLs in errors).
+    if (/^https?:\/\//i.test(secret)) {
+      try {
+        const url = new URL(secret);
+        for (const [, paramValue] of url.searchParams) {
+          addVariant(paramValue);
+          addVariant(encodeURIComponent(paramValue));
+        }
+      } catch {
+        // Not a parseable URL.
+      }
     }
   }
 
   // Replace longest variants first so shorter substrings/prefixes cannot break longer redactions.
-  const ordered = Array.from(variants).sort((a, b) => b.length - a.length);
+  const ordered = Array.from(variants).filter((v) => v.length > 0).sort((a, b) => b.length - a.length);
   for (const variant of ordered) {
     out = out.split(variant).join('[REDACTED]');
   }
@@ -262,7 +304,8 @@ export function redactSecrets(input: string, secrets: readonly string[]): string
   // Defensive pattern scrubbing for common credential formats in URLs/headers
   out = out.replace(/bot\d{5,}:[A-Za-z0-9_-]{15,}/g, 'bot[REDACTED]');
   out = out.replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}/gi, '$1[REDACTED]');
-  out = out.replace(/([?&](?:token|key|apiKey|apikey|sendkey|secret)=)[^&\s]+/gi, '$1[REDACTED]');
+  // Redact all URL query parameter values (covers tokens embedded in echoed URLs with arbitrary names)
+  out = out.replace(/([?&][^=\s&#"'<>]+=)[^&\s#"'<>]+/g, '$1[REDACTED]');
 
   return out;
 }
@@ -278,15 +321,47 @@ export async function fetchWithTimeout(
   init: RequestInit,
   timeoutMs = DEFAULT_FETCH_TIMEOUT_MS,
 ): Promise<Response> {
-  return fetch(url.toString(), {
-    ...init,
-    signal: AbortSignal.timeout(timeoutMs),
-  });
+  return safeFetchWithRedirects(url, init, { timeoutMs });
 }
 
-export async function readResponseExcerpt(res: Response, secrets: readonly string[]): Promise<string> {
+async function readBodyLimited(res: Response, maxBytes: number): Promise<string> {
+  const body = res.body;
+  if (!body) {
+    return '';
+  }
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let received = 0;
+  let out = '';
   try {
-    const text = await res.text();
+    while (received < maxBytes) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      const remaining = maxBytes - received;
+      const chunk = value.byteLength > remaining ? value.subarray(0, remaining) : value;
+      received += chunk.byteLength;
+      out += decoder.decode(chunk, { stream: true });
+      if (received >= maxBytes) break;
+    }
+    out += decoder.decode();
+  } finally {
+    try {
+      await reader.cancel();
+    } catch {
+      // Ignore cancellation errors
+    }
+  }
+  return out;
+}
+
+export async function readResponseExcerpt(
+  res: Response,
+  secrets: readonly string[],
+  maxBytes = MAX_RESPONSE_EXCERPT_BYTES,
+): Promise<string> {
+  try {
+    const text = await readBodyLimited(res, maxBytes);
     return truncateExcerpt(redactSecrets(text, secrets));
   } catch {
     return '';

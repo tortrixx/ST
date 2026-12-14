@@ -71,14 +71,18 @@ dashboardRoutes.get('/', async (c) => {
       const entry = categoryMap.get(catKey) ?? { count: 0, mrrNormalized: 0 };
       entry.count += 1;
       if (dto.amount !== null && Number.isFinite(dto.amount)) {
-        entry.mrrNormalized += normalizeToMonthly(
-          dto.amount,
-          dto.intervalValue,
-          dto.intervalUnit,
-          dto.currency,
-          settings.defaultCurrency,
-          exchangeRates,
-        );
+        try {
+          entry.mrrNormalized += normalizeToMonthly(
+            dto.amount,
+            dto.intervalValue,
+            dto.intervalUnit,
+            dto.currency,
+            settings.defaultCurrency,
+            exchangeRates,
+          );
+        } catch {
+          // Malformed legacy rows must not 500 the dashboard; count the subscription only.
+        }
       }
       categoryMap.set(catKey, entry);
     } else if (dto.status === 'paused') {
