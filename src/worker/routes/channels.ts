@@ -5,12 +5,14 @@ import { requireAuth } from '../auth/middleware';
 import { getChannel, listChannels, upsertChannel, type ChannelRow } from '../db/repositories';
 import {
   CHANNEL_META,
+  booleanConfigFields,
   isChannelId,
   maskChannelConfig,
   mergeChannelConfig,
 } from '../notify/channel';
 import { dispatchToChannel } from '../notify/dispatch';
-import { validateExternalUrl } from '../notify/ssrf';
+import { validateExternalUrlAsync } from '../notify/ssrf';
+import { isPlainObject, jsonBodyError, readJsonObject } from '../http';
 
 export interface ChannelDto {
   id: ChannelId;
@@ -50,36 +52,46 @@ channelRoutes.put('/:id', async (c) => {
     return c.json({ error: `Unknown notification channel: ${rawId}`, code: 'NOT_FOUND' }, 404);
   }
 
-  let body: {
-    enabled?: unknown;
-    config?: unknown;
-    clearSecrets?: unknown;
-  };
-  try {
-    body = await c.req.json();
-  } catch {
-    return c.json({ error: 'Invalid JSON request body', code: 'BAD_REQUEST' }, 400);
-  }
+  const parsed = await readJsonObject(c);
+  if (!parsed.ok) return jsonBodyError(c, parsed);
+  const body = parsed.body;
 
   const existing = await getChannel(c.env.DB, rawId);
-  const enabled = body.enabled !== undefined ? Boolean(body.enabled) : existing.enabled;
-  const incomingConfig =
-    body.config && typeof body.config === 'object' && !Array.isArray(body.config)
-      ? (body.config as Record<string, unknown>)
-      : {};
-  const clearSecrets = Array.isArray(body.clearSecrets)
-    ? body.clearSecrets.filter((s): s is string => typeof s === 'string')
-    : [];
+  if (body.enabled !== undefined && typeof body.enabled !== 'boolean') {
+    return c.json({ error: 'enabled must be a boolean', code: 'VALIDATION_ERROR' }, 400);
+  }
+  const enabled = body.enabled !== undefined ? body.enabled : existing.enabled;
+
+  if (body.config !== undefined && !isPlainObject(body.config)) {
+    return c.json({ error: 'config must be an object', code: 'VALIDATION_ERROR' }, 400);
+  }
+  const incomingConfig: Record<string, unknown> = isPlainObject(body.config) ? body.config : {};
+
+  let clearSecrets: string[] = [];
+  if (body.clearSecrets !== undefined) {
+    if (!Array.isArray(body.clearSecrets) || body.clearSecrets.some((s) => typeof s !== 'string')) {
+      return c.json(
+        { error: 'clearSecrets must be an array of secret field names', code: 'VALIDATION_ERROR' },
+        400,
+      );
+    }
+    clearSecrets = body.clearSecrets as string[];
+  }
 
   const mergedConfig = mergeChannelConfig(rawId, incomingConfig, existing.config, clearSecrets);
+  for (const field of booleanConfigFields(rawId)) {
+    if (mergedConfig[field] !== undefined && typeof mergedConfig[field] !== 'boolean') {
+      return c.json({ error: `${field} must be a boolean`, code: 'VALIDATION_ERROR' }, 400);
+    }
+  }
 
-  // Validate SSRF constraints for any URL fields that have a non-empty value
+  // Validate SSRF constraints (including DNS-over-HTTPS answers) for any non-empty URL fields
   const meta = CHANNEL_META[rawId];
   for (const urlField of meta.urlFields) {
     const val = mergedConfig[urlField];
     if (typeof val === 'string' && val.trim().length > 0) {
       try {
-        validateExternalUrl(val, urlField);
+        await validateExternalUrlAsync(val, urlField);
       } catch (err) {
         return c.json(
           { error: err instanceof Error ? err.message : String(err), code: 'SSRF_BLOCKED' },
@@ -103,20 +115,28 @@ channelRoutes.post('/:id/test', async (c) => {
   const existing = await getChannel(c.env.DB, rawId);
   let testConfig = existing.config;
 
-  const rawText = await c.req.text();
-  if (rawText.trim()) {
-    try {
-      const body = JSON.parse(rawText) as { config?: Record<string, unknown>; clearSecrets?: string[] };
-      if (body.config && typeof body.config === 'object' && !Array.isArray(body.config)) {
-        testConfig = mergeChannelConfig(
-          rawId,
-          body.config,
-          existing.config,
-          Array.isArray(body.clearSecrets) ? body.clearSecrets : [],
-        );
-      }
-    } catch {
-      return c.json({ error: 'Invalid JSON request body', code: 'BAD_REQUEST' }, 400);
+  const parsed = await readJsonObject(c, { allowEmpty: true });
+  if (!parsed.ok) return jsonBodyError(c, parsed);
+  const body = parsed.body;
+  if (body.config !== undefined && !isPlainObject(body.config)) {
+    return c.json({ error: 'config must be an object', code: 'VALIDATION_ERROR' }, 400);
+  }
+  let clearSecrets: string[] = [];
+  if (body.clearSecrets !== undefined) {
+    if (!Array.isArray(body.clearSecrets) || body.clearSecrets.some((s) => typeof s !== 'string')) {
+      return c.json(
+        { error: 'clearSecrets must be an array of secret field names', code: 'VALIDATION_ERROR' },
+        400,
+      );
+    }
+    clearSecrets = body.clearSecrets as string[];
+  }
+  if (isPlainObject(body.config)) {
+    testConfig = mergeChannelConfig(rawId, body.config, existing.config, clearSecrets);
+  }
+  for (const field of booleanConfigFields(rawId)) {
+    if (testConfig[field] !== undefined && typeof testConfig[field] !== 'boolean') {
+      return c.json({ error: `${field} must be a boolean`, code: 'VALIDATION_ERROR' }, 400);
     }
   }
 

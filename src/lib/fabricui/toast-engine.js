@@ -5,6 +5,7 @@
  */
 import { ClothDrop } from "./cloth-drop";
 import { Dither } from "./dither";
+import { t as tr } from "@/client/i18n/core";
 
 const ICONS = {
   success: `<path d="M22 12C22 6.47715 17.5228 2 12 2C6.47715 2 2 6.47715 2 12C2 17.5228 6.47715 22 12 22C17.5228 22 22 17.5228 22 12Z" /><path d="M8 12.5L10.5 15L16 9" />`,
@@ -68,7 +69,7 @@ export class Toaster {
             </div>
             ${action
               ? `<button class="toast__action fui-btn fui-btn--sm fui-btn--soft" type="button">${esc(action.label)}</button>`
-              : `<button class="toast__close" type="button" aria-label="Dismiss">${CLOSE}</button>`}
+              : `<button class="toast__close" type="button" aria-label="${esc(tr("toast.dismiss"))}">${CLOSE}</button>`}
           </div>`}
         </div>
       </div>`;

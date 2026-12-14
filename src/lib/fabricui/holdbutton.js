@@ -15,6 +15,7 @@
  * Keyboard: hold Space or Enter. Reduced motion (or no WebGL): a plain fill.
  */
 import { ClothSheet } from "./cloth-sheet";
+import { t } from "@/client/i18n/core";
 
 export class HoldButton {
   static HOLD = 1.2;        // s of holding to confirm
@@ -29,8 +30,8 @@ export class HoldButton {
   constructor(el, { onConfirm = () => {} } = {}) {
     this.el = el;
     this.onConfirm = onConfirm;
-    this.label = el.dataset.label || "Hold to delete";
-    this.doneText = el.dataset.done || "Deleted";
+    this.label = el.dataset.label || t("fabric.hold.delete");
+    this.doneText = el.dataset.done || t("fabric.hold.deleted");
     // data-done is also the "done" state (it plays the pop): read the text, then clear it,
     // so the pop plays when a hold completes, not when the button first appears
     el.removeAttribute("data-done");
@@ -38,7 +39,7 @@ export class HoldButton {
     this.p = 0;
     this.holding = false;
     this.phase = "idle";            // idle | fill | done | exit
-    el.setAttribute("aria-label", `${this.label}: press and hold`);
+    el.setAttribute("aria-label", `${this.label}${t("fabric.hold.pressAndHold")}`);
     this.canvas = document.createElement("canvas");
     this.canvas.className = "hb__cloth";
     this.bar = document.createElement("span");
@@ -82,10 +83,19 @@ export class HoldButton {
       if (this.phase === "done" || this.phase === "exit") return;
       this.holding = true;
       this.phase = "fill";
+      this.holdStart = performance.now();
+      clearTimeout(this.holdT);
+      // Guarantee the hold completes on wall-clock time even if rAF is throttled.
+      this.holdT = setTimeout(() => {
+        if (this.holding && this.phase === "fill") {
+          this.p = 1;
+          this.#confirm();
+        }
+      }, HoldButton.HOLD * 1000);
       el.setAttribute("data-holding", "");
       this.#kick();
     };
-    const stop = () => { if (!this.holding) return; this.holding = false; el.removeAttribute("data-holding"); this.#kick(); };
+    const stop = () => { if (!this.holding) return; this.holding = false; clearTimeout(this.holdT); el.removeAttribute("data-holding"); this.#kick(); };
     el.addEventListener("pointerdown", e => { if (e.button !== 0) return; e.preventDefault(); el.setPointerCapture(e.pointerId); el.focus({ preventScroll: true }); start(); });
     el.addEventListener("pointerup", stop);
     el.addEventListener("pointercancel", stop);
@@ -110,7 +120,13 @@ export class HoldButton {
   #frame(dt) {
     const ease = t => t * t * (3 - 2 * t);
     if (this.phase === "fill") {
-      this.p = Math.min(1, Math.max(0, this.p + (this.holding ? dt / HoldButton.HOLD : -dt / HoldButton.DRAIN)));
+      if (this.holding) {
+        // Wall-clock progress: a slow/throttled frame rate (headless CI, low-end phones) must not
+        // stretch a 1.2s hold into several seconds.
+        this.p = Math.min(1, Math.max(0, (performance.now() - this.holdStart) / (HoldButton.HOLD * 1000)));
+      } else {
+        this.p = Math.min(1, Math.max(0, this.p - dt / HoldButton.DRAIN));
+      }
       if (this.p >= 1) this.#confirm();
     } else if (this.phase === "exit") {
       this.ex = Math.min(1, this.ex + dt / HoldButton.EXIT);
@@ -161,6 +177,7 @@ export class HoldButton {
   }
 
   #confirm() {
+    clearTimeout(this.holdT);
     this.phase = "done";
     this.holding = false;
     this.el.removeAttribute("data-holding");
@@ -183,6 +200,7 @@ export class HoldButton {
   destroy() {
     cancelAnimationFrame(this.raf);
     this.raf = 0;
+    clearTimeout(this.holdT);
     clearTimeout(this.resetT);
     this.cloth?.gl?.getExtension("WEBGL_lose_context")?.loseContext();
   }

@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { Veil } from "@/lib/fabricui/veil";
+import { useT } from "@/client/i18n";
 import "./secret-reveal.css";
 
 // A layout effect places the cloth before the browser paints (no stand-in
@@ -40,9 +41,11 @@ export function SecretReveal({
   bleed = 160,
   lift = 6,
   settle = 1.6,
-  label = "Reveal",
+  label,
   className,
 }: SecretRevealProps) {
+  const t = useT();
+  const resolvedLabel = label ?? t("fabric.secret.reveal");
   const stage = React.useRef<HTMLDivElement>(null);
   const target = React.useRef<HTMLDivElement>(null);
   const veil = React.useRef<Veil | null>(null);
@@ -124,7 +127,7 @@ export function SecretReveal({
         {children}
         {standIn && <Creases />}
         {!open && (
-          <button type="button" className="fui-veil__btn" aria-label={label} onClick={() => {
+          <button type="button" className="fui-veil__btn" aria-label={resolvedLabel} onClick={() => {
             // this button goes once it's revealed: focus moves to what it uncovered first
             target.current?.focus({ preventScroll: true, focusVisible: false } as FocusOptions);
             veil.current?.reveal();

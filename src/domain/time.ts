@@ -1,6 +1,8 @@
 import type { IsoTimestamp, YmdString } from './types';
 
 const YMD_REGEX = /^(\d{4})-(\d{2})-(\d{2})$/;
+const ISO_TIMESTAMP_REGEX =
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
 const MS_PER_DAY = 86_400_000;
 
 export function isLeapSolarYear(year: number): boolean {
@@ -32,6 +34,21 @@ export function isValidYmd(value: string): boolean {
   const day = Number(match[3]);
   if (month < 1 || month > 12 || day < 1) return false;
   return day <= daysInSolarMonth(year, month);
+}
+
+export function isValidIsoTimestamp(value: unknown): value is IsoTimestamp {
+  if (typeof value !== 'string') return false;
+  const match = ISO_TIMESTAMP_REGEX.exec(value);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  const second = Number(match[6]);
+  if (month < 1 || month > 12 || day < 1 || day > daysInSolarMonth(year, month)) return false;
+  if (hour > 23 || minute > 59 || second > 59) return false;
+  return Number.isFinite(Date.parse(value));
 }
 
 export function parseYmd(ymd: YmdString): { year: number; month: number; day: number } {
@@ -70,7 +87,11 @@ export function formatYmd(year: number, month: number, day: number): YmdString {
 
 export function ymdToEpochDays(ymd: YmdString): number {
   const { year, month, day } = parseYmd(ymd);
-  return Math.floor(Date.UTC(year, month - 1, day) / MS_PER_DAY);
+  // Date.UTC maps years 0..99 to 1900..1999, so set the full year explicitly.
+  const date = new Date(0);
+  date.setUTCHours(0, 0, 0, 0);
+  date.setUTCFullYear(year, month - 1, day);
+  return Math.floor(date.getTime() / MS_PER_DAY);
 }
 
 export function epochDaysToYmd(epochDays: number): YmdString {
@@ -174,4 +195,34 @@ export function localYearMonthInTimezone(
   const date = instant instanceof Date ? instant : new Date(instant);
   const parts = getZonedDateParts(date, timezone);
   return { year: parts.year, month: parts.month, ymd: parts.ymd };
+}
+
+/**
+ * Converts a civil date (YYYY-MM-DD) to the UTC instant of local noon (12:00:00) on that date
+ * in the given IANA timezone. Used to persist date-only user input (e.g. payment paidAt) so that
+ * mapping the stored instant back through the same timezone always yields the intended local date,
+ * regardless of DST transitions near midnight.
+ */
+export function localNoonIsoForYmd(ymd: YmdString, timezone: string): IsoTimestamp {
+  const { year, month, day } = parseYmd(ymd);
+  if (!isValidTimezone(timezone)) {
+    throw new RangeError(`Invalid IANA timezone: "${timezone}"`);
+  }
+  const targetAsUtc = Date.UTC(year, month - 1, day, 12, 0, 0);
+  let ts = targetAsUtc;
+  for (let i = 0; i < 4; i++) {
+    const parts = getZonedDateParts(new Date(ts), timezone);
+    const localAsUtc = Date.UTC(
+      parts.year,
+      parts.month - 1,
+      parts.day,
+      parts.hour,
+      parts.minute,
+      parts.second,
+    );
+    const diff = targetAsUtc - localAsUtc;
+    if (diff === 0) break;
+    ts += diff;
+  }
+  return new Date(ts).toISOString();
 }

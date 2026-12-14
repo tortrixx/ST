@@ -24,6 +24,7 @@
  *   table.setRows(rows) · table.search(q) · table.select(ids) · table.load(ms) · table.selected
  */
 import { GooSlide } from "./goo-slide";
+import { t } from "@/client/i18n/core";
 
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
@@ -97,42 +98,28 @@ export class DataTable {
   // ---------------------------------------------------------------- building
 
   #build() {
-    const { columns, selectable } = this.o, svg = (d, cls = "icon") => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
+    const { columns, selectable } = this.o;
+    const svg = (d, cls = "icon") => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
     this.el.innerHTML = `
       <div class="dt__clip" data-skeleton-area>
         <table class="dt__table">
           <colgroup>${selectable ? `<col style="width:44px" />` : ""}${columns.map(c => `<col${c.width ? ` style="width:${c.width}"` : ""} />`).join("")}</colgroup>
-          <thead><tr>
-            ${selectable ? `<th class="dt__check" scope="col">${DataTable.checkbox("Select all on this page")}</th>` : ""}
-            ${columns.map(c => `<th scope="col" data-key="${c.key}"${c.align ? ` data-align="${c.align}"` : ""}>${
-              c.sort ? `<button class="dt__sort" type="button">${c.label}${svg(DataTable.ICON.sort)}</button>`
-                : c.label ? c.label : `<span class="sr-only">Actions</span>`}</th>`).join("")}
-          </tr></thead>
+          <thead></thead>
           <tbody></tbody>
         </table>
         <div class="dt__foot">
           <span class="dt__summary" aria-live="polite"></span>
-          <nav class="dt__pager" aria-label="Pages">
-            <button class="dt__step" type="button" data-step="-1" aria-label="Previous page">${svg(DataTable.ICON.prev)}</button>
+          <nav class="dt__pager" aria-label="${esc(t("fabric.table.pages"))}">
+            <button class="dt__step" type="button" data-step="-1" aria-label="${esc(t("fabric.table.previousPage"))}">${svg(DataTable.ICON.prev)}</button>
             <div class="dt__pages"><span class="dt__pill" aria-hidden="true"></span></div>
-            <button class="dt__step" type="button" data-step="1" aria-label="Next page">${svg(DataTable.ICON.next)}</button>
+            <button class="dt__step" type="button" data-step="1" aria-label="${esc(t("fabric.table.nextPage"))}">${svg(DataTable.ICON.next)}</button>
           </nav>
         </div>
       </div>`;
     this.tbody = this.el.querySelector("tbody");
-    this.all = this.el.querySelector("thead .gc__input");
     this.pages = this.el.querySelector(".dt__pages");
     this.pill = new GooSlide(this.el.querySelector(".dt__pill"), { axis: "x" });
-
-    // sort: none → ascending → descending → none
-    this.el.querySelectorAll(".dt__sort").forEach(b => b.addEventListener("click", () => {
-      const key = b.closest("th").dataset.key;
-      if (this.sortKey !== key) { this.sortKey = key; this.dir = 1; }
-      else if (this.dir === 1) this.dir = -1;
-      else this.sortKey = null;
-      this.page = 0;
-      this.load();
-    }));
+    this.#renderHead();
     // pages
     this.el.querySelector(".dt__pager").addEventListener("click", e => {
       const step = e.target.closest("[data-step]"), num = e.target.closest("[data-page]");
@@ -140,14 +127,6 @@ export class DataTable {
       if (n === null || n === this.page || n < 0 || n >= this.pageCount) return;
       this.page = n;
       this.load();
-    });
-    // selection
-    if (this.all) this.all.addEventListener("change", () => {
-      const ids = this.pageRows.map(this.o.rowId);
-      const on = !ids.every(id => this.selected.has(id));
-      ids.forEach(id => on ? this.selected.add(id) : this.selected.delete(id));
-      this.render();
-      this.#selectionChanged();
     });
     this.tbody.addEventListener("change", e => {
       const input = e.target.closest(".gc__input");
@@ -166,6 +145,41 @@ export class DataTable {
     });
   }
 
+  /** Draw the header row (and re-bind sort/select-all); re-run when columns or language change. */
+  #renderHead() {
+    const { columns, selectable } = this.o;
+    const svg = (d, cls = "icon") => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
+    const thead = this.el.querySelector("thead");
+    thead.innerHTML = `<tr>
+      ${selectable ? `<th class="dt__check" scope="col">${DataTable.checkbox(t("fabric.table.selectAll"))}</th>` : ""}
+      ${columns.map(c => `<th scope="col" data-key="${esc(c.key)}"${c.align ? ` data-align="${c.align}"` : ""}>${
+        c.sort ? `<button class="dt__sort" type="button">${c.label}${svg(DataTable.ICON.sort)}</button>`
+          : c.label ? c.label : `<span class="sr-only">${esc(t("fabric.table.actions"))}</span>`}</th>`).join("")}
+    </tr>`;
+    this.headSig = DataTable.#headSig(columns, selectable);
+    this.all = this.el.querySelector("thead .gc__input");
+    // sort: none → ascending → descending → none
+    thead.querySelectorAll(".dt__sort").forEach(b => b.addEventListener("click", () => {
+      const key = b.closest("th").dataset.key;
+      if (this.sortKey !== key) { this.sortKey = key; this.dir = 1; }
+      else if (this.dir === 1) this.dir = -1;
+      else this.sortKey = null;
+      this.page = 0;
+      this.load();
+    }));
+    if (this.all) this.all.addEventListener("change", () => {
+      const ids = this.pageRows.map(this.o.rowId);
+      const on = !ids.every(id => this.selected.has(id));
+      ids.forEach(id => on ? this.selected.add(id) : this.selected.delete(id));
+      this.render();
+      this.#selectionChanged();
+    });
+  }
+
+  static #headSig(columns, selectable) {
+    return columns.map(c => `${c.key}:${c.label ?? ""}:${c.sort ? 1 : 0}:${c.align ?? ""}`).join("|") + `|${selectable ? 1 : 0}`;
+  }
+
   static checkbox(label) {
     return `<span class="gc gc--sm"><input class="gc__input" type="checkbox" aria-label="${esc(label)}" /><span class="gc__box"><span class="gc__ink"></span></span>` +
       `<svg class="gc__tick" viewBox="0 0 24 24" aria-hidden="true">${DataTable.ICON.tick}</svg><span class="gc__dash"></span></span>`;
@@ -175,6 +189,7 @@ export class DataTable {
 
   render() {
     const { columns, selectable, pageSize } = this.o;
+    if (this.headSig !== DataTable.#headSig(columns, selectable)) this.#renderHead();
     const view = this.view;
     this.pageCount = Math.max(1, Math.ceil(view.length / pageSize));
     this.page = Math.min(this.page, this.pageCount - 1);
@@ -191,16 +206,18 @@ export class DataTable {
           columns.map((c, k) => `<td${c.align ? ` data-align="${c.align}"` : ""}>${DataTable.#skeleton(c, i, k)}</td>`).join("")}</tr>`).join("");
       this.el.querySelector(".dt__clip").setAttribute("aria-busy", "true");
     } else if (!view.length) {
-      const e = this.o.empty?.(this.query) || { title: "Nothing here yet" };
+      const e = this.o.empty?.(this.query) || { title: t("fabric.table.emptyTitle") };
       this.tbody.innerHTML = `<tr class="dt__empty"><td colspan="${span}"><div class="dt__empty-in">${e.icon || ""}
-        <span class="dt__empty-title">${e.title}</span>${e.sub ? `<span class="dt__empty-sub">${e.sub}</span>` : ""}${e.action || ""}</div></td></tr>`;
+        <span class="dt__empty-title">${esc(e.title ?? "")}</span>${e.sub ? `<span class="dt__empty-sub">${esc(e.sub)}</span>` : ""}${e.action || ""}</div></td></tr>`;
       this.el.querySelector(".dt__clip").removeAttribute("aria-busy");
+      // Empty-state actions (e.g. "Clear filters") need the same wiring as row actions.
+      this.o.onRender?.(this.tbody);
     } else {
       this.tbody.innerHTML = this.pageRows.map(r => {
         const id = this.o.rowId(r);
-        return `<tr data-id="${id}"${selectable ? ` aria-selected="${this.selected.has(id)}"` : ""}>${
-          selectable ? `<td class="dt__check">${DataTable.checkbox(`Select ${r.name ?? id}`)}</td>` : ""}${
-          columns.map(c => `<td${c.align ? ` data-align="${c.align}"` : ""}>${c.html(r)}</td>`).join("")}</tr>`;
+        return `<tr data-id="${esc(id)}"${selectable ? ` aria-selected="${this.selected.has(id)}"` : ""}>${
+          selectable ? `<td class="dt__check">${DataTable.checkbox(t("fabric.table.selectRow", { name: r.name ?? id }))}</td>` : ""}${
+          columns.map(c => `<td${c.align ? ` data-align="${c.align}"` : ""}${c.label ? ` data-label="${esc(c.label)}"` : ""}>${c.html(r)}</td>`).join("")}</tr>`;
       }).join("");
       if (selectable) this.tbody.querySelectorAll("tr").forEach(tr => {
         const id = this.pageRows.find(r => String(this.o.rowId(r)) === tr.dataset.id);
@@ -228,16 +245,25 @@ export class DataTable {
     const { pageSize } = this.o, total = view.length;
     const from = total ? this.page * pageSize + 1 : 0, to = Math.min(total, (this.page + 1) * pageSize);
     this.el.querySelector(".dt__summary").innerHTML = this.o.summary ? this.o.summary(view, from, to)
-      : `<b>${from}–${to}</b> of ${total}`;
+      : esc(t("fabric.table.summary", { from, to, total }));
+    // Keep pager/step/aria labels in the active language even when the pager buttons are reused.
+    const pagerEl = this.el.querySelector(".dt__pager");
+    pagerEl.setAttribute("aria-label", t("fabric.table.pages"));
+    pagerEl.querySelector('[data-step="-1"]')?.setAttribute("aria-label", t("fabric.table.previousPage"));
+    pagerEl.querySelector('[data-step="1"]')?.setAttribute("aria-label", t("fabric.table.nextPage"));
     // page numbers (rebuilt only when how many there are changes)
     if (this.pages.childElementCount - 1 !== this.pageCount) {
       this.pages.querySelectorAll(".dt__page").forEach(b => b.remove());
       for (let i = 0; i < this.pageCount; i++)
-        this.pages.insertAdjacentHTML("beforeend", `<button class="dt__page" type="button" data-page="${i}" aria-label="Page ${i + 1}">${i + 1}</button>`);
+        this.pages.insertAdjacentHTML("beforeend", `<button class="dt__page" type="button" data-page="${i}" aria-label="${esc(t("fabric.table.page", { page: i + 1 }))}">${i + 1}</button>`);
       this.pillPlaced = false;
     }
     const btns = [...this.pages.querySelectorAll(".dt__page")];
-    btns.forEach((b, i) => i === this.page ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
+    btns.forEach((b, i) => {
+      b.setAttribute("aria-label", t("fabric.table.page", { page: i + 1 }));
+      if (i === this.page) b.setAttribute("aria-current", "page");
+      else b.removeAttribute("aria-current");
+    });
     const cur = btns[this.page];
     if (this.pill && cur) {
       // the first placing (or one the reader can't see yet) jumps; after that it slides

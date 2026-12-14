@@ -1,0 +1,1233 @@
+import { expect, test, type Cookie, type Page } from '@playwright/test';
+import fs from 'node:fs';
+
+/**
+ * SubsTracker v4 browser E2E — runs against a real `wrangler dev` worker on
+ * 127.0.0.1:8788 serving the built ./dist SPA, the real API and a fresh local
+ * D1 database (`.wrangler/e2e-<port>`). See playwright.config.ts + scripts/e2e-server.mjs.
+ *
+ * The suite is an ordered, single-worker (workers: 1) journey through the app:
+ *   A. first-run setup (EN -> ZH -> EN, admin creation, empty Overview)
+ *   B. centered New-subscription modal (validation, fields, create)
+ *   C. table search/status/category filters, sort, row click edit, quick renew,
+ *      payment history + remove, Escape/backdrop close + focus restore, hold-to-delete
+ *   D. command menu (Ctrl/Cmd+K, run New subscription, Escape), G-shortcuts, N, theme persistence
+ *   E. Analytics, Logs, Settings, centered channel dialog (save + graceful test error),
+ *      JSON backup download, invalid restore JSON toast
+ *   F. full Chinese UI (nav, overview, modal, table, date picker, pages, persistence, back to EN)
+ *   G. mobile 390x844 (bottom nav, stacked card table, no horizontal overflow,
+ *      fullscreen modal, create/close)
+ *   H. auth (sign out, wrong password EN + ZH, old session cookie revoked, login, reload)
+ *
+ * Tests B–H are independent enough to be retried individually (each starts by
+ * signing in through the API if the browser context has no valid session) and
+ * clean up the records they create. The DB is fresh for every full run.
+ */
+
+const BASE_URL = process.env.E2E_BASE_URL || `http://127.0.0.1:${process.env.E2E_PORT || 8788}`;
+
+const ADMIN = { username: 'admin', password: 'E2ePassw0rd!' };
+const SESSION_COOKIE = 'substracker_session';
+const SETUP_HEADING_EN = 'Initialize workspace';
+const SETUP_HEADING_ZH = '初始化工作区';
+const OVERVIEW_HEADING_EN = 'Overview & Subscriptions';
+const OVERVIEW_HEADING_ZH = '订阅总览';
+
+/** Session cookies captured after setup/login and reused by the authenticated tests. */
+let sessionCookies: Cookie[] = [];
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+/** Add `offsetDays` to a YYYY-MM-DD civil date (timezone-safe, UTC math on the date only). */
+function addDaysYmd(ymd: string, offsetDays: number): string {
+  const d = new Date(`${ymd}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + offsetDays);
+  return d.toISOString().slice(0, 10);
+}
+
+type ApiSubscription = {
+  id: string;
+  name: string;
+  category: string;
+  status: string;
+  nextBillingDate: string;
+  amount: number | null;
+  currency: string;
+  intervalValue: number;
+  intervalUnit: string;
+  renewalPolicy: string;
+};
+
+async function apiListSubscriptions(page: Page): Promise<ApiSubscription[]> {
+  const res = await page.request.get(`${BASE_URL}/api/subscriptions`);
+  expect(res.status(), `GET /api/subscriptions -> ${res.status()}`).toBe(200);
+  return ((await res.json()) as { items: ApiSubscription[] }).items;
+}
+
+async function apiDashboardToday(page: Page): Promise<string> {
+  const res = await page.request.get(`${BASE_URL}/api/dashboard`);
+  expect(res.status(), `GET /api/dashboard -> ${res.status()}`).toBe(200);
+  return ((await res.json()) as { today: string }).today;
+}
+
+async function deleteSubscriptionsByName(page: Page, names: string[]): Promise<void> {
+  const wanted = new Set(names);
+  const existing = await apiListSubscriptions(page);
+  for (const sub of existing) {
+    if (!wanted.has(sub.name)) continue;
+    const res = await page.request.delete(`${BASE_URL}/api/subscriptions/${sub.id}`);
+    expect(res.ok(), `DELETE subscription ${sub.name} -> ${res.status()}`).toBeTruthy();
+  }
+}
+
+async function createSubscriptionApi(page: Page, input: Record<string, unknown>): Promise<void> {
+  const res = await page.request.post(`${BASE_URL}/api/subscriptions`, { data: input });
+  expect(res.status(), `POST /api/subscriptions -> ${res.status()} ${await res.text()}`).toBe(201);
+}
+
+const BASE_SUBS = {
+  cloudflare: {
+    name: 'Cloudflare Pro',
+    category: 'Cloud & Hosting',
+    status: 'active',
+    renewalPolicy: 'manual_renew',
+    calendarType: 'solar',
+    intervalValue: 1,
+    intervalUnit: 'month',
+    amount: 25,
+    currency: 'USD',
+    reminderOffsetsDays: [7, 3, 1, 0],
+  },
+  streaming: {
+    name: 'Streaming Plus',
+    category: 'Media & Streaming',
+    status: 'active',
+    renewalPolicy: 'manual_renew',
+    calendarType: 'solar',
+    intervalValue: 1,
+    intervalUnit: 'month',
+    amount: 68,
+    currency: 'CNY',
+    reminderOffsetsDays: [7, 1],
+  },
+  paused: {
+    name: 'Paused Tool',
+    category: 'Productivity',
+    status: 'paused',
+    renewalPolicy: 'manual_renew',
+    calendarType: 'solar',
+    intervalValue: 1,
+    intervalUnit: 'month',
+    amount: 30,
+    currency: 'CNY',
+    reminderOffsetsDays: [3],
+  },
+} as const;
+
+/**
+ * Guarantee the two baseline subscriptions exist (used by tests that read the
+ * table/pages rather than creating data themselves, so a retried test still works).
+ */
+async function ensureBaseSubscriptions(page: Page): Promise<void> {
+  const today = await apiDashboardToday(page);
+  const existing = await apiListSubscriptions(page);
+  if (!existing.some((s) => s.name === BASE_SUBS.cloudflare.name)) {
+    await createSubscriptionApi(page, { ...BASE_SUBS.cloudflare, nextBillingDate: today });
+  }
+  if (!existing.some((s) => s.name === BASE_SUBS.streaming.name)) {
+    await createSubscriptionApi(page, {
+      ...BASE_SUBS.streaming,
+      nextBillingDate: addDaysYmd(today, -5),
+    });
+  }
+}
+
+/** Wait until the Overview page is rendered and its table has real data (rows or empty state). */
+async function waitForData(page: Page): Promise<void> {
+  await expect(page.getByTestId('new-subscription-btn')).toBeVisible();
+  await expect(
+    page
+      .locator(
+        'section[data-testid="subscriptions-section"] tbody tr[data-id], ' +
+          'section[data-testid="subscriptions-section"] tbody tr.dt__empty',
+      )
+      .first(),
+  ).toBeVisible();
+  // Let menu/command-palette texture preparation and post-load renders settle so
+  // keyboard shortcuts are not racing a rebuild.
+  await page.waitForTimeout(450);
+}
+
+/** Sign in via the API in the current browser context (used for retries / missing session). */
+async function signInViaApi(page: Page): Promise<void> {
+  const res = await page.context().request.post(`${BASE_URL}/api/auth/login`, { data: ADMIN });
+  expect(res.ok(), `API login failed: ${res.status()} ${await res.text()}`).toBeTruthy();
+  sessionCookies = await page.context().cookies();
+}
+
+/** Open the Overview page with a valid session, reusing the captured cookie if it still works. */
+async function gotoOverview(page: Page): Promise<void> {
+  if (sessionCookies.length > 0) await page.context().addCookies(sessionCookies);
+  await page.goto('/');
+  const overviewBtn = page.getByTestId('new-subscription-btn');
+  const loginInput = page.locator('input[autocomplete="username"]');
+  await expect(
+    page.locator('[data-testid="new-subscription-btn"], input[autocomplete="username"]').first(),
+  ).toBeVisible();
+  if (await loginInput.isVisible().catch(() => false)) {
+    await signInViaApi(page);
+    await page.goto('/');
+  }
+  await expect(overviewBtn).toBeVisible();
+  await waitForData(page);
+}
+
+function sectionOf(page: Page) {
+  return page.getByTestId('subscriptions-section');
+}
+
+/** Resolve the tabpanel controlled by the tab whose accessible name matches `name`. */
+async function panelForTab(page: Page, name: RegExp) {
+  const tab = page.getByRole('tab', { name });
+  const controls = await tab.getAttribute('aria-controls');
+  expect(controls, `tab ${name} should have aria-controls`).toBeTruthy();
+  return page.locator(`[id="${controls}"]`);
+}
+
+// ---------------------------------------------------------------------------
+// A. First-run setup on a fresh database
+// ---------------------------------------------------------------------------
+
+test.describe('fresh install', () => {
+  test('A. setup page EN -> 中文 -> EN, create admin, land on empty Overview', async ({
+    page,
+    context,
+  }) => {
+    await page.goto('/');
+    const setupPassword = page.locator('input[autocomplete="new-password"]').first();
+    const loginInput = page.locator('input[autocomplete="username"]');
+    const overviewBtn = page.getByTestId('new-subscription-btn');
+    await expect(
+      page
+        .locator(
+          'input[autocomplete="new-password"], input[autocomplete="username"], [data-testid="new-subscription-btn"]',
+        )
+        .first(),
+    ).toBeVisible();
+
+    const freshSetup = await setupPassword.isVisible();
+    const heading = page.getByRole('heading', { level: 1 });
+
+    if (freshSetup) {
+      // English is the default for an en-US browser.
+      await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+      await expect(heading).toHaveText(SETUP_HEADING_EN);
+      const submitBtn = page.locator('button[type="submit"]');
+      await expect(submitBtn).toHaveText('Create admin & continue');
+      await expect(page.locator('.st-auth-card')).toContainText("No default password is pre-configured");
+
+      // Switch setup page to Chinese: heading, button, html lang + data-locale update.
+      await page.locator('button[data-locale="zh"]').click();
+      await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
+      await expect(page.locator('html')).toHaveAttribute('data-locale', 'zh');
+      await expect(heading).toHaveText(SETUP_HEADING_ZH);
+      await expect(submitBtn).toHaveText('创建管理员并继续');
+      await expect(page.locator('.st-auth-card')).not.toContainText(SETUP_HEADING_EN);
+      await expect(page.locator('.st-auth-card')).toContainText('创建管理员账号与默认账单偏好');
+
+      // Back to English before creating the account.
+      await page.locator('button[data-locale="en"]').click();
+      await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+      await expect(heading).toHaveText(SETUP_HEADING_EN);
+      await expect(submitBtn).toHaveText('Create admin & continue');
+
+      // Defaults detected from the browser context: Asia/Shanghai timezone + CNY currency.
+      await expect(page.locator('.sel__trigger').filter({ hasText: 'Asia/Shanghai' })).toBeVisible();
+      await expect(page.locator('.sel__trigger').filter({ hasText: 'CNY' })).toBeVisible();
+
+      // Create the administrator.
+      await loginInput.fill(ADMIN.username);
+      const passwords = page.locator('input[autocomplete="new-password"]');
+      await passwords.nth(0).fill(ADMIN.password);
+      await passwords.nth(1).fill(ADMIN.password);
+      await submitBtn.click();
+
+      await expect(overviewBtn).toBeVisible({ timeout: 15_000 });
+      await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+      await expect(heading).toHaveText(OVERVIEW_HEADING_EN);
+      await expect(page.locator('.toast__title').filter({ hasText: 'Workspace initialized' })).toBeVisible();
+
+      // Overview empty state on a brand-new workspace.
+      await expect(sectionOf(page)).toContainText('No subscriptions yet');
+      await expect(sectionOf(page)).toContainText('Click "New subscription" or press Ctrl/⌘ K');
+      await expect(sectionOf(page).locator('tbody tr[data-id]')).toHaveCount(0);
+    } else {
+      // Retry path: a previous attempt already created the workspace — sign in instead.
+      test.info().annotations.push({
+        type: 'note',
+        description: 'Workspace already initialized; signed in instead of re-running the setup form',
+      });
+      await loginInput.fill(ADMIN.username);
+      await page.locator('input[type="password"]').fill(ADMIN.password);
+      await page.locator('button[type="submit"]').click();
+      await expect(overviewBtn).toBeVisible({ timeout: 15_000 });
+      await expect(heading).toHaveText(OVERVIEW_HEADING_EN);
+    }
+
+    await waitForData(page);
+    sessionCookies = await context.cookies();
+    expect(sessionCookies.find((c) => c.name === SESSION_COOKIE)?.value).toBeTruthy();
+
+    // Production asset responses carry the hardened headers (CSP with external-only scripts,
+    // clickjacking protection, no-store on API).
+    const homeRes = await page.request.get('/');
+    expect(homeRes.status()).toBe(200);
+    expect(homeRes.headers()['content-security-policy']).toContain("script-src 'self'");
+    expect(homeRes.headers()['content-security-policy']).not.toContain("'unsafe-eval'");
+    expect(homeRes.headers()['x-frame-options']).toBe('DENY');
+    expect(homeRes.headers()['x-content-type-options']).toBe('nosniff');
+    expect(homeRes.headers()['referrer-policy']).toBe('no-referrer');
+    expect(homeRes.headers()['strict-transport-security']).toBeUndefined(); // local http, not https
+    const apiHealth = await page.request.get('/api/health');
+    expect(apiHealth.headers()['x-frame-options']).toBe('DENY');
+    expect(apiHealth.headers()['cache-control']).toBe('no-store');
+
+    // Worker unreachable on initial load: keep a retry screen instead of showing the login form.
+    await page.route('**/api/auth/session', (route) => route.abort());
+    await page.reload();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Cannot reach the SubsTracker server');
+    await page.unroute('**/api/auth/session');
+    await page.getByRole('button', { name: 'Retry' }).click();
+    await expect(page.getByTestId('new-subscription-btn')).toBeVisible({ timeout: 15_000 });
+    await waitForData(page);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// B–H. Authenticated app flow
+// ---------------------------------------------------------------------------
+
+test.describe('authenticated app', () => {
+  test.beforeEach(async ({ page }) => {
+    await gotoOverview(page);
+  });
+
+  test('B. new-subscription modal is centered, validates, and creates a subscription via UI', async ({
+    page,
+  }) => {
+    await deleteSubscriptionsByName(page, [BASE_SUBS.cloudflare.name]);
+    await page.reload();
+    await waitForData(page);
+
+    await page.getByTestId('new-subscription-btn').click();
+    const dialog = page.getByTestId('subscription-dialog');
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toHaveAttribute('open', '');
+    await expect(dialog).toHaveRole('dialog');
+    await expect(dialog.locator('.st-modal__title')).toHaveText('New subscription');
+
+    // Centered modal (not a right-edge sheet): |centerX - viewport/2| <= 40,
+    // with real margins on both sides on a 1440px desktop viewport.
+    const viewport = page.viewportSize();
+    expect(viewport).not.toBeNull();
+    const box = await dialog.boundingBox();
+    expect(box, 'subscription dialog should have a bounding box').not.toBeNull();
+    const centerX = box!.x + box!.width / 2;
+    expect(Math.abs(centerX - viewport!.width / 2)).toBeLessThanOrEqual(40);
+    expect(box!.x).toBeGreaterThan(40);
+    expect(viewport!.width - (box!.x + box!.width)).toBeGreaterThan(40);
+    expect(box!.width).toBeLessThanOrEqual(962);
+    // The side-sheet layout would touch the right edge of the viewport.
+    expect(box!.x + box!.width).toBeLessThan(viewport!.width - 40);
+
+    const nameInput = dialog.locator('input[placeholder^="e.g. Cloudflare Pro"]');
+    const amountInput = dialog.locator('input[placeholder="Optional"]');
+    // Switches inside the advanced section carry an accessible name.
+    const moreToggle = dialog.getByRole('button', { name: 'Advanced schedule, notes & history' });
+    await moreToggle.click();
+    await expect(dialog.getByRole('switch', { name: 'Pin to end of month' })).toBeVisible();
+    await moreToggle.click();
+
+    // Validation 1: empty name.
+    await dialog.getByRole('button', { name: 'Create subscription' }).click();
+    await expect(dialog.getByRole('alert')).toContainText('Please fix the highlighted fields and try again.');
+    await expect(dialog.getByText('Subscription name is required.')).toBeVisible();
+    await expect(nameInput).toHaveAttribute('aria-invalid', 'true');
+    await expect(dialog).toBeVisible();
+
+    // Validation 2: negative amount.
+    await nameInput.fill(BASE_SUBS.cloudflare.name);
+    await amountInput.fill('-5');
+    await dialog.getByRole('button', { name: 'Create subscription' }).click();
+    await expect(dialog.getByText('Amount must be a non-negative number or blank.')).toBeVisible();
+    await expect(amountInput).toHaveAttribute('aria-invalid', 'true');
+    await expect(nameInput).not.toHaveAttribute('aria-invalid', 'true');
+
+    // Fill the rest: amount 25, USD, category Cloud & Hosting; cycle + policy defaults.
+    await amountInput.fill('25');
+    const currencyTrigger = dialog.locator('.sel__trigger').first();
+    await expect(currencyTrigger).toContainText('CNY');
+    await currencyTrigger.click();
+    await dialog.getByRole('option', { name: 'USD', exact: true }).click();
+    await expect(currencyTrigger).toContainText('USD');
+
+    const categoryInput = dialog.locator('input[placeholder="Select or type a category…"]');
+    await categoryInput.click();
+    await categoryInput.fill('Cloud');
+    await dialog.getByRole('option', { name: 'Cloud & Hosting', exact: true }).click();
+    await expect(categoryInput).toHaveValue('Cloud & Hosting');
+
+    await expect(dialog.getByRole('radio', { name: 'Monthly' })).toBeChecked();
+    await expect(dialog.getByRole('radio', { name: 'Manual' })).toBeChecked();
+
+    // Ctrl+Enter submits from anywhere in the modal — even with focus on a footer button.
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).focus();
+    await page.keyboard.press('Control+Enter');
+    await expect(dialog).toBeHidden({ timeout: 15_000 });
+    await expect(page.locator('.toast__title').filter({ hasText: 'Subscription created' })).toBeVisible();
+
+    const row = sectionOf(page).locator('tbody tr[data-id]').filter({ hasText: 'Cloudflare Pro' });
+    await expect(row).toBeVisible();
+    await expect(row).toContainText('Cloud & Hosting · Manual');
+    await expect(row).toContainText('Monthly');
+    await expect(row).toContainText('$25.00');
+    await expect(row).toContainText('USD');
+
+    // Server state matches what the modal submitted.
+    const created = (await apiListSubscriptions(page)).find((s) => s.name === 'Cloudflare Pro');
+    expect(created, 'Cloudflare Pro should be persisted').toBeTruthy();
+    expect(created!.amount).toBe(25);
+    expect(created!.currency).toBe('USD');
+    expect(created!.category).toBe('Cloud & Hosting');
+    expect(created!.intervalValue).toBe(1);
+    expect(created!.intervalUnit).toBe('month');
+    expect(created!.renewalPolicy).toBe('manual_renew');
+    expect(created!.status).toBe('active');
+
+    // Defense in depth: even a legacy/imported id containing HTML metacharacters is escaped by the
+    // DataTable (no injected image / script handler), and the row still renders safely.
+    await page.route('**/api/subscriptions', async (route) => {
+      const response = await route.fetch();
+      const json = (await response.json()) as { items: Array<Record<string, unknown>> };
+      if (json.items[0]) {
+        json.items[0].id = 'x"><img src=x onerror="window.__xssId=1">';
+        json.items[0].name = '<b>Escaped</b>';
+      }
+      await route.fulfill({ response, json });
+    });
+    await page.reload();
+    await waitForData(page);
+    await expect(page.locator('.dt__table tbody tr').first()).toContainText('<b>Escaped</b>');
+    expect(await page.locator('.dt__table tbody img').count()).toBe(0);
+    expect(await page.evaluate(() => (window as { __xssId?: number }).__xssId)).toBeUndefined();
+    await page.unroute('**/api/subscriptions');
+    await page.reload();
+    await waitForData(page);
+  });
+
+  test('C. table search/filters/sort, edit, quick renew, payment history, close & delete', async ({
+    page,
+  }) => {
+    // Deterministic fixture: rebuild the three subscriptions through the API.
+    await deleteSubscriptionsByName(page, [
+      BASE_SUBS.cloudflare.name,
+      BASE_SUBS.streaming.name,
+      BASE_SUBS.paused.name,
+    ]);
+    const today = await apiDashboardToday(page);
+    await createSubscriptionApi(page, { ...BASE_SUBS.cloudflare, nextBillingDate: today });
+    await createSubscriptionApi(page, {
+      ...BASE_SUBS.streaming,
+      nextBillingDate: addDaysYmd(today, -5),
+    });
+    await createSubscriptionApi(page, {
+      ...BASE_SUBS.paused,
+      nextBillingDate: addDaysYmd(today, 10),
+    });
+    await page.reload();
+    await waitForData(page);
+
+    const section = sectionOf(page);
+    const rows = section.locator('tbody tr[data-id]');
+    await expect(rows).toHaveCount(3);
+
+    // --- Search ---
+    const search = page.getByRole('searchbox');
+    await search.fill('Streaming');
+    await expect(rows).toHaveCount(1);
+    await expect(rows).toContainText('Streaming Plus');
+    await expect(section).not.toContainText('Cloudflare Pro');
+
+    await search.fill('no-such-subscription');
+    await expect(rows).toHaveCount(0);
+    await expect(section).toContainText('No subscriptions match "no-such-subscription"');
+    await search.fill('');
+    await expect(rows).toHaveCount(3);
+
+    // --- Status filter (segmented radios) ---
+    const statusFilter = section.getByRole('radiogroup');
+    await statusFilter.locator('label').filter({ hasText: /^Active/ }).click();
+    await expect(rows).toHaveCount(2);
+    await expect(section).not.toContainText('Paused Tool');
+
+    await statusFilter.locator('label').filter({ hasText: /^Paused/ }).click();
+    await expect(rows).toHaveCount(1);
+    await expect(rows).toContainText('Paused Tool');
+
+    // Canceled filter -> empty state with a Clear filters action.
+    await statusFilter.locator('label').filter({ hasText: /^Canceled/ }).click();
+    await expect(rows).toHaveCount(0);
+    await expect(section).toContainText('No subscriptions match the current filters');
+    await section.getByRole('button', { name: 'Clear filters' }).click();
+    await expect(rows).toHaveCount(3);
+    await expect(statusFilter.locator('input:checked')).toHaveValue('all');
+
+    // --- Category filter (custom Select) ---
+    const categorySelect = section.locator('.st-toolbar__select');
+    await categorySelect.locator('.sel__trigger').click();
+    await categorySelect.getByRole('option', { name: 'Media & Streaming', exact: true }).click();
+    await expect(rows).toHaveCount(1);
+    await expect(rows).toContainText('Streaming Plus');
+    await categorySelect.locator('.sel__trigger').click();
+    await categorySelect.getByRole('option', { name: 'All categories', exact: true }).click();
+    await expect(rows).toHaveCount(3);
+
+    // --- Sort by amount: ascending -> descending -> cleared ---
+    const amountHeader = section.locator('thead th[data-key="amount"]');
+    await amountHeader.locator('.dt__sort').click();
+    await expect(rows.first()).toContainText('Cloudflare Pro'); // $25 < ¥30 < ¥68
+    await expect(amountHeader).toHaveAttribute('aria-sort', 'ascending');
+    await amountHeader.locator('.dt__sort').click();
+    await expect(rows.first()).toContainText('Streaming Plus'); // 68 highest
+    await expect(amountHeader).toHaveAttribute('aria-sort', 'descending');
+    await amountHeader.locator('.dt__sort').click();
+    await expect.poll(() => amountHeader.getAttribute('aria-sort')).toBeNull();
+    await expect(rows.first()).toContainText('Streaming Plus'); // back to urgency order (overdue first)
+
+    // --- Row click opens the edit modal ---
+    const cloudRow = rows.filter({ hasText: 'Cloudflare Pro' });
+    const dialog = page.getByTestId('subscription-dialog');
+    await cloudRow.locator('td').nth(1).click();
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator('.st-modal__title')).toHaveText('Cloudflare Pro');
+    const editName = dialog.locator('input[placeholder^="e.g. Cloudflare Pro"]');
+    await expect(editName).toHaveValue('Cloudflare Pro');
+    await expect(dialog).toContainText('Payment history');
+    await expect(dialog).toContainText('No payments recorded yet.');
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+
+    // --- Quick Renew from the table row ---
+    const beforeRenew = (await apiListSubscriptions(page)).find((s) => s.name === 'Cloudflare Pro')!;
+    const renewBtn = cloudRow.getByRole('button', { name: 'Renew', exact: true });
+    await expect(renewBtn).toBeEnabled();
+    await renewBtn.click();
+    await expect(page.locator('.toast__title').filter({ hasText: 'Subscription renewed' })).toBeVisible();
+    const afterRenew = (await apiListSubscriptions(page)).find((s) => s.name === 'Cloudflare Pro')!;
+    expect(afterRenew.nextBillingDate).not.toBe(beforeRenew.nextBillingDate);
+    await expect(cloudRow).toContainText(afterRenew.nextBillingDate);
+
+    // --- Edit via the row's Edit button: history, edit amount, save, Escape focus restore ---
+    const editBtn = cloudRow.getByRole('button', { name: 'Edit', exact: true });
+    await editBtn.click();
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator('.st-modal__title')).toHaveText('Cloudflare Pro');
+    await expect(editName).toHaveValue('Cloudflare Pro');
+    await expect(dialog).toContainText('Payment history');
+    await expect(dialog.locator('.st-list__row')).toHaveCount(1);
+    await expect(dialog.locator('.st-list__row').first()).toContainText('manual');
+    await expect(dialog.locator('.st-list__row').first()).toContainText('$25.00');
+
+    // Close with Escape; focus returns to the Edit trigger.
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(editBtn).toBeFocused();
+
+    // Re-open, edit the amount, save.
+    await editBtn.click();
+    await expect(dialog).toBeVisible();
+    await expect(editName).toHaveValue('Cloudflare Pro');
+    await dialog.locator('input[placeholder="Optional"]').fill('30');
+    await dialog.getByRole('button', { name: 'Save changes' }).click();
+    await expect(dialog).toBeHidden({ timeout: 15_000 });
+    await expect(page.locator('.toast__title').filter({ hasText: 'Subscription updated' })).toBeVisible();
+    await expect(cloudRow).toContainText('$30.00');
+    const afterEdit = (await apiListSubscriptions(page)).find((s) => s.name === 'Cloudflare Pro')!;
+    expect(afterEdit.amount).toBe(30);
+
+    // --- Payment history remove ---
+    await editBtn.click();
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator('.st-list__row')).toHaveCount(1);
+    await dialog.getByRole('button', { name: 'Remove', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Confirm remove', exact: true }).click();
+    await expect(page.locator('.toast__title').filter({ hasText: 'Payment record removed' })).toBeVisible();
+    await expect(dialog).toContainText('No payments recorded yet.');
+    await expect(dialog.locator('.st-list__row')).toHaveCount(0);
+
+    // Close via backdrop click (click outside the centered panel).
+    await page.mouse.click(8, 8);
+    await expect(dialog).toBeHidden();
+
+    // --- Delete a subscription through hold-to-delete in the edit modal ---
+    const pausedRow = rows.filter({ hasText: 'Paused Tool' });
+    await pausedRow.getByRole('button', { name: 'Edit', exact: true }).click();
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator('.st-modal__title')).toHaveText('Paused Tool');
+    const holdBtn = dialog.locator('.hb').first();
+    await holdBtn.scrollIntoViewIfNeeded();
+    await holdBtn.focus();
+    await page.keyboard.down('Space');
+    await page.waitForTimeout(1800); // HoldButton.HOLD is 1.2s
+    await page.keyboard.up('Space');
+    await expect(dialog).toBeHidden({ timeout: 10_000 });
+    await expect(page.locator('.toast__title').filter({ hasText: 'Subscription deleted' })).toBeVisible();
+    await expect(rows.filter({ hasText: 'Paused Tool' })).toHaveCount(0);
+    await expect(rows).toHaveCount(2);
+    expect((await apiListSubscriptions(page)).some((s) => s.name === 'Paused Tool')).toBe(false);
+  });
+
+  test('D. command menu (Ctrl/Cmd+K, run New subscription, Escape), G/N shortcuts, theme persistence', async ({
+    page,
+  }) => {
+    const cmd = page.locator('.cmd');
+    const cmdInput = page.locator('.cmd__input');
+    const modK = process.platform === 'darwin' ? 'Meta+K' : 'Control+K';
+    const dialog = page.getByTestId('subscription-dialog');
+
+    // 1) Ctrl/Cmd+K opens the command menu as a dialog; input is focused; Escape closes it.
+    await page.keyboard.press(modK);
+    await expect(cmd).toHaveAttribute('data-open', '');
+    await expect(cmd).toHaveAttribute('role', 'dialog');
+    await expect(cmd).toHaveAttribute('aria-label', 'Command menu');
+    await expect(cmdInput).toBeFocused();
+    await expect(cmd.locator('.cmd__option').filter({ hasText: 'Overview & Subscriptions' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(cmd).not.toHaveAttribute('data-open', '');
+    await expect(cmdInput).not.toBeFocused();
+
+    // 2) Open, search and run "New subscription" -> modal opens, menu closes.
+    await page.keyboard.press(modK);
+    await expect(cmd).toHaveAttribute('data-open', '');
+    await expect(cmdInput).toBeFocused();
+    await cmdInput.fill('new subscription');
+    await expect(cmd.locator('.cmd__option:not([hidden])')).toHaveCount(1);
+    await expect(cmd.locator('.cmd__option:not([hidden])')).toContainText('New subscription');
+    await page.keyboard.press('Enter');
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator('.st-modal__title')).toHaveText('New subscription');
+    await expect(cmd).not.toHaveAttribute('data-open', '');
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+
+    // 3) Re-open after a run: focus returns to the search field and Escape closes.
+    await page.keyboard.press(modK);
+    await expect(cmd).toHaveAttribute('data-open', '');
+    await expect(cmdInput).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(cmd).not.toHaveAttribute('data-open', '');
+
+    // 4) Trigger button opens; backdrop click closes.
+    await page.getByTestId('command-trigger').click();
+    await expect(cmd).toHaveAttribute('data-open', '');
+    await expect(cmdInput).toBeFocused();
+    await page.mouse.click(20, 500);
+    await expect(cmd).not.toHaveAttribute('data-open', '');
+
+    // 5) G then O/A/L/S navigation.
+    const h1 = page.getByRole('heading', { level: 1 });
+    const nav = page.locator('.st-nav');
+    await page.keyboard.press('g');
+    await page.keyboard.press('a');
+    await expect(nav.locator('[data-view="analytics"]')).toHaveAttribute('aria-current', 'page');
+    await expect(h1).toHaveText('Analytics');
+
+    await page.keyboard.press('g');
+    await page.keyboard.press('s');
+    await expect(nav.locator('[data-view="settings"]')).toHaveAttribute('aria-current', 'page');
+    await expect(h1).toHaveText('Settings');
+
+    await page.keyboard.press('g');
+    await page.keyboard.press('l');
+    await expect(nav.locator('[data-view="logs"]')).toHaveAttribute('aria-current', 'page');
+    await expect(h1).toHaveText('Activity Logs');
+
+    await page.keyboard.press('g');
+    await page.keyboard.press('o');
+    await expect(nav.locator('[data-view="overview"]')).toHaveAttribute('aria-current', 'page');
+    await expect(h1).toHaveText(OVERVIEW_HEADING_EN);
+
+    // 6) N opens the new-subscription modal; Escape closes it.
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.press('n');
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator('.st-modal__title')).toHaveText('New subscription');
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+
+    // 7) Theme toggle flips data-theme, persists in localStorage, survives reload.
+    const html = page.locator('html');
+    await expect(html).toHaveAttribute('data-theme', 'dark');
+    await page.getByTestId('theme-toggle').click();
+    await expect(html).toHaveAttribute('data-theme', 'light');
+    expect(await page.evaluate(() => localStorage.getItem('substracker_theme'))).toBe('light');
+    await page.reload();
+    await expect(page.getByTestId('new-subscription-btn')).toBeVisible();
+    await expect(html).toHaveAttribute('data-theme', 'light');
+    expect(await page.evaluate(() => localStorage.getItem('substracker_theme'))).toBe('light');
+    await page.getByTestId('theme-toggle').click();
+    await expect(html).toHaveAttribute('data-theme', 'dark');
+
+    // A tooltip shown before resizing must be removed from layout once dismissed, so its stale
+    // absolute position cannot widen a narrow viewport.
+    const themeToggle = page.getByTestId('theme-toggle');
+    const tooltip = page.locator('.fui-tooltip').first();
+    await page.mouse.move(8, 8);
+    await page.waitForTimeout(150);
+    await themeToggle.hover();
+    await expect(tooltip).toHaveAttribute('data-state', 'open');
+    await expect(tooltip).toBeVisible();
+    await page.mouse.move(8, 8);
+    await expect(tooltip).toHaveAttribute('data-state', 'closed');
+    await page.waitForTimeout(350);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(350);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+    ).toBeLessThanOrEqual(1);
+    await page.setViewportSize({ width: 1440, height: 900 });
+  });
+
+  test('E. Analytics/Logs/Settings pages, centered channel dialog, backup export, invalid restore', async ({
+    page,
+  }) => {
+    await ensureBaseSubscriptions(page);
+    await page.reload();
+    await waitForData(page);
+    const nav = page.locator('.st-nav');
+    const h1 = page.getByRole('heading', { level: 1 });
+
+    // --- Analytics ---
+    await nav.locator('[data-view="analytics"]').click();
+    await expect(h1).toHaveText('Analytics');
+    await expect(page.locator('.st-charts-grid')).toBeVisible();
+    await expect(page.locator('.st-charts-grid')).toContainText('Upcoming 30-day cashflow schedule');
+    await expect(page.locator('.st-charts-grid')).toContainText('Monthly recurring spend by category');
+    await expect(page.locator('.st-charts-grid')).toContainText('Run-rate vs. actual spend');
+    await expect(page.locator('main')).toContainText('Category Breakdown');
+    await expect(page.locator('main')).toContainText('Cloud & Hosting');
+    expect(await page.locator('.st-charts-grid svg, .st-charts-grid canvas').count()).toBeGreaterThan(0);
+    // 7D / 30D horizon switch re-renders the chart card title.
+    const horizonRange = page.getByRole('group', { name: 'Cashflow horizon' });
+    await horizonRange.getByRole('button', { name: '7D' }).click();
+    await expect(horizonRange.getByRole('button', { name: '7D' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('.st-charts-grid')).toContainText('Upcoming 7-day cashflow schedule');
+    await horizonRange.getByRole('button', { name: '30D' }).click();
+    await expect(horizonRange.getByRole('button', { name: '30D' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('.st-charts-grid')).toContainText('Upcoming 30-day cashflow schedule');
+
+    // --- Logs ---
+    await nav.locator('[data-view="logs"]').click();
+    await expect(h1).toHaveText('Activity Logs');
+    const deliveryTab = page.getByRole('tab', { name: /Delivery Logs \(\d+\)/ });
+    const schedulerTab = page.getByRole('tab', { name: /Scheduler Runs \(\d+\)/ });
+    await expect(deliveryTab).toHaveAttribute('aria-selected', 'true');
+    const deliveryPanel = await panelForTab(page, /Delivery Logs \(\d+\)/);
+    await expect(deliveryPanel.locator('.tabpanel__body')).toBeVisible();
+    await expect(deliveryPanel).toContainText('No notification delivery logs recorded yet.');
+    await schedulerTab.click();
+    await expect(schedulerTab).toHaveAttribute('aria-selected', 'true');
+    const schedulerPanel = await panelForTab(page, /Scheduler Runs \(\d+\)/);
+    await expect(schedulerPanel.locator('.tabpanel__body')).toBeVisible();
+    await expect(schedulerPanel).toContainText('No hourly scheduler runs recorded yet.');
+
+    // --- Settings + centered channel dialog ---
+    await nav.locator('[data-view="settings"]').click();
+    await expect(h1).toHaveText('Settings');
+    await expect(page.locator('.st-channel-card')).toHaveCount(11);
+    for (const title of [
+      'General & Preferences',
+      'Notification Channels',
+      'Security & API Token',
+      'Backup & Restore',
+    ]) {
+      await expect(page.locator('.st-panel__title').filter({ hasText: title })).toBeVisible();
+    }
+
+    const webhookCard = page.locator('.st-channel-card').filter({ hasText: 'Webhook' });
+    await expect(webhookCard).toHaveCount(1);
+    await webhookCard.getByRole('button', { name: 'Configure' }).click();
+    const channelDialog = page.getByTestId('channel-dialog');
+    await expect(channelDialog).toBeVisible();
+    await expect(channelDialog).toHaveAttribute('open', '');
+    await expect(channelDialog).toHaveRole('dialog');
+    await expect(channelDialog.locator('.st-modal__title')).toContainText('Configure Webhook');
+    await expect(channelDialog.getByRole('switch', { name: 'Enable Webhook' })).toBeVisible();
+
+    // Centered like the subscription modal (not a side sheet).
+    const viewport = page.viewportSize()!;
+    const chBox = await channelDialog.boundingBox();
+    expect(chBox).not.toBeNull();
+    expect(Math.abs(chBox!.x + chBox!.width / 2 - viewport.width / 2)).toBeLessThanOrEqual(40);
+    expect(chBox!.x).toBeGreaterThan(40);
+    expect(viewport.width - (chBox!.x + chBox!.width)).toBeGreaterThan(40);
+
+    // Fields: URL (password input #1), headers JSON (password input #2), template textarea, method select.
+    await expect(channelDialog).toContainText('Webhook URL');
+    await expect(channelDialog).toContainText('HTTP Method');
+    await expect(channelDialog).toContainText('Custom Headers JSON (optional)');
+    await expect(channelDialog).toContainText('Body Template (optional)');
+    await expect(channelDialog).toContainText('Enable Webhook');
+    const urlInput = channelDialog.locator('input[type="password"]').nth(0);
+    const headersInput = channelDialog.locator('input[type="password"]').nth(1);
+    await expect(urlInput).toBeVisible();
+    await expect(headersInput).toBeVisible();
+    await expect(channelDialog.locator('textarea')).toBeVisible();
+
+    // Send test with intentionally invalid headers -> deterministic, graceful error (no network call):
+    // either "Webhook requires url" (fresh) or "headersJson" validation (if a URL was already stored).
+    await headersInput.fill('{invalid-json');
+    await channelDialog.getByRole('button', { name: 'Send test' }).click();
+    const chAlert = channelDialog.getByRole('alert');
+    await expect(chAlert).toBeVisible({ timeout: 15_000 });
+    await expect(chAlert).toContainText(/Webhook requires url|headersJson must be valid JSON object/);
+    await expect(page.locator('.toast__title').filter({ hasText: 'Webhook test failed' })).toBeVisible();
+    await expect(channelDialog).toBeVisible(); // stays open; error is shown inline
+    await headersInput.fill('');
+
+    // Enable + save with a public URL (the worker resolves it via DoH, so allow a generous wait).
+    const enableSwitch = channelDialog.getByRole('switch').first();
+    if ((await enableSwitch.getAttribute('aria-checked')) !== 'true') {
+      await enableSwitch.click();
+    }
+    await expect(enableSwitch).toHaveAttribute('aria-checked', 'true');
+    await urlInput.fill('https://example.com/hook');
+    await channelDialog.getByRole('button', { name: 'Save channel' }).click();
+    await expect(channelDialog).toBeHidden({ timeout: 25_000 });
+    await expect(page.locator('.toast__title').filter({ hasText: 'Webhook saved' })).toBeVisible();
+    await expect(webhookCard).toContainText('Enabled');
+    await expect(webhookCard).toContainText('1/2 secret(s) set');
+
+    // Wrong current password: inline error, session must NOT be dropped to the login screen.
+    const securityPanel = page.locator('section').filter({ hasText: 'Security & API Token' }).first();
+    const securityPasswords = securityPanel.locator('input[type="password"]');
+    await securityPasswords.nth(0).fill('WrongCurrent123!');
+    await securityPasswords.nth(1).fill('BrandNewPass123!');
+    await securityPanel.getByRole('button', { name: 'Update credentials' }).click();
+    await expect(securityPanel.getByRole('alert')).toContainText('Current password is incorrect');
+    await expect(page.locator('.st-topbar')).toBeVisible();
+    await expect(page.locator('.st-auth-card')).toHaveCount(0);
+    await expect(h1).toHaveText('Settings');
+
+    // --- Backup export downloads a JSON file (secrets excluded) ---
+    const downloadPromise = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Export JSON backup' }).click();
+    const download = await downloadPromise;
+    expect(download.suggestedFilename()).toMatch(/^substracker-backup-\d{4}-\d{2}-\d{2}\.json$/);
+    const downloadPath = await download.path();
+    expect(downloadPath).toBeTruthy();
+    const backup = JSON.parse(fs.readFileSync(downloadPath!, 'utf8')) as {
+      version: number;
+      settings: Record<string, unknown>;
+      subscriptions: Array<{ name: string }>;
+      payments: unknown[];
+      channels: Array<{ id: string; enabled: boolean; config: Record<string, unknown> }>;
+    };
+    expect(backup.version).toBe(4);
+    expect(backup.subscriptions.some((s) => s.name === 'Cloudflare Pro')).toBe(true);
+    expect(backup.channels).toHaveLength(11);
+    const webhookBackup = backup.channels.find((c) => c.id === 'webhook');
+    expect(webhookBackup?.enabled).toBe(true);
+    // Channel secrets (webhook URL) and auth secrets are never exported.
+    expect(JSON.stringify(webhookBackup)).not.toContain('example.com');
+    expect(Object.keys(backup.settings).sort()).toEqual(['defaultCurrency', 'digestHour', 'timezone']);
+    await expect(page.locator('.toast__title').filter({ hasText: 'Backup exported' })).toBeVisible();
+
+    // --- Invalid restore JSON -> error toast, no crash ---
+    await page.locator('input[type="file"]').setInputFiles({
+      name: 'broken-backup.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from('{ this is not valid json'),
+    });
+    await expect(page.locator('.toast__title').filter({ hasText: 'Invalid JSON backup file' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Settings');
+  });
+
+  test('F. full Chinese UI: nav, overview, modal, date picker, pages, persistence, back to EN', async ({
+    page,
+  }) => {
+    await ensureBaseSubscriptions(page);
+    await page.reload();
+    await waitForData(page);
+
+    // Switch to 中文.
+    await page.locator('button[data-locale="zh"]').click();
+    await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
+    await expect(page.locator('html')).toHaveAttribute('data-locale', 'zh');
+    expect(await page.evaluate(() => localStorage.getItem('substracker_locale'))).toBe('zh');
+
+    const h1 = page.getByRole('heading', { level: 1 });
+    const nav = page.locator('.st-nav');
+    const section = sectionOf(page);
+
+    // Desktop nav labels.
+    await expect(nav.locator('[data-view="overview"]')).toHaveText('总览');
+    await expect(nav.locator('[data-view="analytics"]')).toHaveText('分析');
+    await expect(nav.locator('[data-view="logs"]')).toHaveText('活动日志');
+    await expect(nav.locator('[data-view="settings"]')).toHaveText('设置');
+
+    // Overview title, subtitle, table headers and localized rows.
+    await expect(h1).toHaveText(OVERVIEW_HEADING_ZH);
+    await expect(page.locator('.st-page-head__sub')).toContainText('启用');
+    await expect(page.locator('.st-page-head__sub')).toContainText('基准货币 CNY');
+    await expect(section.locator('thead th').filter({ hasText: /^订阅$/ })).toBeVisible();
+    await expect(section.locator('thead th').filter({ hasText: /^周期$/ })).toBeVisible();
+    await expect(section.locator('thead th').filter({ hasText: /^到期状态$/ })).toBeVisible();
+    await expect(section.locator('thead th').filter({ hasText: /^金额$/ })).toBeVisible();
+    await expect(section).toContainText('云服务与托管');
+    await expect(section).toContainText('影音与流媒体');
+    await expect(section).toContainText('手动续订');
+
+    // No long English UI strings on the Chinese overview.
+    const overviewText = await page.locator('body').innerText();
+    for (const english of [
+      'Overview & Subscriptions',
+      'New subscription',
+      'Canceled',
+      'Reminder offsets',
+      'Billing cycle',
+      'Payment history',
+      'Save changes',
+      'All categories',
+      'Upcoming (7d)',
+      'MRR (normalized)',
+      'Actual spent (month)',
+      'Sign out',
+      'Clear filters',
+    ]) {
+      expect(overviewText, `zh overview should not contain "${english}"`).not.toContain(english);
+    }
+
+    // New-subscription modal in Chinese: title, field labels, sections, buttons.
+    await page.getByTestId('new-subscription-btn').click();
+    const dialog = page.getByTestId('subscription-dialog');
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator('.st-modal__title')).toHaveText('新建订阅');
+    // Frozen zh copy uses 货币 for the currency field.
+    for (const label of ['名称', '金额', '货币', '账单周期', '下次账单日', '续订策略']) {
+      await expect(
+        dialog.locator('.field__label').filter({ hasText: new RegExp(`^${label}$`) }),
+      ).toBeVisible();
+    }
+    for (const sectionTitle of ['基础信息', '账单与续订', '到期提醒']) {
+      await expect(dialog.locator('.st-form-section__title').filter({ hasText: sectionTitle })).toBeVisible();
+    }
+    await expect(dialog.getByRole('button', { name: '创建订阅' })).toBeVisible();
+    await expect(dialog.getByRole('button', { name: '取消' })).toBeVisible();
+
+    const dialogText = await dialog.innerText();
+    for (const english of [
+      'New subscription',
+      'Name',
+      'Amount',
+      'Currency',
+      'Category',
+      'Billing cycle',
+      'Next billing date',
+      'Renewal policy',
+      'Reminder offsets',
+      'Create subscription',
+      'Cancel',
+    ]) {
+      expect(dialogText, `zh modal should not contain "${english}"`).not.toContain(english);
+    }
+
+    // Date picker in Chinese: 年/月 month heading, Chinese weekday row, Chinese presets + day aria labels.
+    await dialog.locator('.cal__trigger').first().click();
+    const cal = dialog.locator('.cal').first();
+    await expect(cal).toHaveAttribute('data-open', '');
+    await expect(cal.locator('.cal__month')).toContainText('年');
+    await expect(cal.locator('.cal__month')).toContainText('月');
+    const weekdays = await cal.locator('.cal__weekdays').innerText();
+    for (const ch of ['日', '一', '二', '三', '四', '五', '六']) expect(weekdays).toContain(ch);
+    expect(await cal.locator('.cal__preset').allInnerTexts()).toEqual(['今天', '明天', '一周后']);
+    const dayAria = await cal.locator('.cal__grid .day').first().getAttribute('aria-label');
+    expect(dayAria).toMatch(/星期|周/);
+    await expect(cal.getByRole('button', { name: '下个月' })).toBeVisible();
+    await expect(cal.getByRole('button', { name: '上个月' })).toBeVisible();
+    // Presets keep working after the live EN -> 中文 switch (listener not lost on re-render).
+    const dateTrigger = dialog.locator('.cal__trigger').first();
+    const dateBefore = await dateTrigger.innerText();
+    await cal.locator('.cal__preset').filter({ hasText: '明天' }).click();
+    await expect(cal).not.toHaveAttribute('data-open', '');
+    await expect(dateTrigger).not.toHaveText(dateBefore);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+
+    // Analytics page in Chinese.
+    await nav.locator('[data-view="analytics"]').click();
+    await expect(h1).toHaveText('分析');
+    await expect(page.locator('.st-charts-grid')).toContainText('未来 30 天现金流计划');
+    await expect(page.locator('.st-charts-grid')).toContainText('各分类月度经常性支出');
+    await expect(page.locator('main')).toContainText('分类明细');
+    const analyticsText = await page.locator('main').innerText();
+    for (const english of ['Upcoming 30-day cashflow schedule', 'Category Breakdown', 'Run-rate vs. actual spend']) {
+      expect(analyticsText, `zh analytics should not contain "${english}"`).not.toContain(english);
+    }
+
+    // Logs page in Chinese.
+    await nav.locator('[data-view="logs"]').click();
+    await expect(h1).toHaveText('活动日志');
+    await expect(page.getByRole('tab', { name: /发送记录/ })).toBeVisible();
+    await expect(page.getByRole('tab', { name: /定时任务/ })).toBeVisible();
+    const zhDeliveryPanel = await panelForTab(page, /发送记录/);
+    await expect(zhDeliveryPanel.locator('.tabpanel__body')).toBeVisible();
+    await expect(zhDeliveryPanel).toContainText('暂无通知发送记录。');
+    const logsText = await page.locator('main').innerText();
+    for (const english of ['Delivery Logs', 'Scheduler Runs', 'Activity Logs']) {
+      expect(logsText, `zh logs should not contain "${english}"`).not.toContain(english);
+    }
+    await page.getByRole('tab', { name: /定时任务/ }).click();
+    const zhSchedulerPanel = await panelForTab(page, /定时任务/);
+    await expect(zhSchedulerPanel.locator('.tabpanel__body')).toBeVisible();
+    await expect(zhSchedulerPanel).toContainText('暂无每小时定时任务运行记录。');
+
+    // Settings page in Chinese.
+    await nav.locator('[data-view="settings"]').click();
+    await expect(h1).toHaveText('设置');
+    await expect(page.locator('.st-channel-card').first()).toBeVisible();
+    for (const title of ['通用与偏好', '通知渠道', '安全与 API 令牌', '备份与恢复']) {
+      await expect(page.locator('.st-panel__title').filter({ hasText: title })).toBeVisible();
+    }
+    await expect(page.locator('.st-channel-card').filter({ hasText: 'Telegram 机器人' })).toBeVisible();
+
+    // zh channel surfaces: accessible switch name and localized failure text (no raw English detail).
+    await expect(page.locator('.st-nav [data-view="overview"]')).toHaveAttribute('title', /G → O/);
+    const zhWebhookCard = page.locator('.st-channel-card').filter({ hasText: 'Webhook' });
+    await zhWebhookCard.getByRole('button', { name: '配置' }).click();
+    const zhChannelDialog = page.getByTestId('channel-dialog');
+    await expect(zhChannelDialog).toBeVisible();
+    await expect(zhChannelDialog.getByRole('switch', { name: '启用 Webhook' })).toBeVisible();
+    await zhChannelDialog.locator('input[type="password"]').nth(1).fill('{invalid-json');
+    await zhChannelDialog.getByRole('button', { name: '发送测试' }).click();
+    const zhChannelAlert = zhChannelDialog.getByRole('alert');
+    await expect(zhChannelAlert).toBeVisible({ timeout: 15_000 });
+    await expect(zhChannelAlert).toContainText('渠道配置不完整或格式无效');
+    await expect(zhChannelAlert).not.toContainText(/Webhook requires url|headersJson must be valid JSON object/);
+    await expect(page.locator('.toast__title').filter({ hasText: 'Webhook 测试失败' })).toBeVisible();
+    await zhChannelDialog.getByRole('button', { name: '取消' }).click();
+    await expect(zhChannelDialog).toBeHidden();
+    const settingsText = await page.locator('main').innerText();
+    for (const english of [
+      'General & Preferences',
+      'Notification Channels',
+      'Security & API Token',
+      'Backup & Restore',
+      'Save preferences',
+    ]) {
+      expect(settingsText, `zh settings should not contain "${english}"`).not.toContain(english);
+    }
+
+    // Language + page persist across reload (reload returns to Overview, still Chinese).
+    await page.reload();
+    await waitForData(page);
+    await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
+    await expect(page.locator('html')).toHaveAttribute('data-locale', 'zh');
+    await expect(h1).toHaveText(OVERVIEW_HEADING_ZH);
+    await expect(nav.locator('[data-view="overview"]')).toHaveText('总览');
+    expect(await page.evaluate(() => localStorage.getItem('substracker_locale'))).toBe('zh');
+
+    // Switch back to English.
+    await page.locator('button[data-locale="en"]').click();
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+    await expect(page.locator('html')).toHaveAttribute('data-locale', 'en');
+    await expect(h1).toHaveText(OVERVIEW_HEADING_EN);
+    await expect(nav.locator('[data-view="overview"]')).toHaveText('Overview');
+    expect(await page.evaluate(() => localStorage.getItem('substracker_locale'))).toBe('en');
+  });
+
+  test('G. mobile 390x844: bottom nav, stacked cards, no overflow, fullscreen modal, create', async ({
+    page,
+  }) => {
+    await ensureBaseSubscriptions(page);
+    await deleteSubscriptionsByName(page, ['Mobile Plan']);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.reload();
+    await waitForData(page);
+
+    const mobileNav = page.locator('.st-mobile-nav');
+    const desktopNav = page.locator('.st-nav');
+    const section = sectionOf(page);
+    const h1 = page.getByRole('heading', { level: 1 });
+    const horizontalOverflow = () =>
+      page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+
+    // Bottom nav visible, desktop nav hidden, no horizontal page overflow.
+    await expect(mobileNav).toBeVisible();
+    await expect(desktopNav).toBeHidden();
+    expect(await horizontalOverflow()).toBeLessThanOrEqual(1);
+    const navBox = await mobileNav.boundingBox();
+    expect(navBox).not.toBeNull();
+    expect(navBox!.y + navBox!.height).toBeGreaterThan(830); // pinned to the bottom of the 844px viewport
+    await expect(mobileNav.locator('[data-view="overview"]')).toHaveAttribute('aria-current', 'page');
+
+    // Navigate with the bottom nav.
+    await mobileNav.locator('[data-view="analytics"]').click();
+    await expect(h1).toHaveText('Analytics');
+    await expect(mobileNav.locator('[data-view="analytics"]')).toHaveAttribute('aria-current', 'page');
+    expect(await horizontalOverflow()).toBeLessThanOrEqual(1);
+    await mobileNav.locator('[data-view="settings"]').click();
+    await expect(h1).toHaveText('Settings');
+    await expect(page.locator('.st-channel-card').first()).toBeVisible();
+    expect(await horizontalOverflow()).toBeLessThanOrEqual(1);
+    await mobileNav.locator('[data-view="overview"]').click();
+    await expect(h1).toHaveText(OVERVIEW_HEADING_EN);
+    await expect(section.locator('tbody tr[data-id]').first()).toBeVisible();
+
+    // Table becomes stacked cards: header hidden, rows are grid cards stacked vertically.
+    await expect(section.locator('thead')).toBeHidden();
+    const rowStyle = await section.locator('tbody tr[data-id]').first().evaluate((el) => {
+      const cs = getComputedStyle(el);
+      const rect = el.getBoundingClientRect();
+      return { display: cs.display, width: rect.width, height: rect.height };
+    });
+    expect(rowStyle.display).toBe('grid');
+    expect(rowStyle.width).toBeGreaterThan(300);
+    expect(rowStyle.height).toBeGreaterThan(80);
+    const rowBoxes = await section.locator('tbody tr[data-id]').evaluateAll((els) =>
+      els.map((el) => {
+        const r = el.getBoundingClientRect();
+        return { top: r.top, bottom: r.bottom, left: r.left, right: r.right };
+      }),
+    );
+    expect(rowBoxes.length).toBeGreaterThanOrEqual(2);
+    for (let i = 1; i < rowBoxes.length; i += 1) {
+      expect(rowBoxes[i].top).toBeGreaterThanOrEqual(rowBoxes[i - 1].bottom - 1);
+    }
+    for (const b of rowBoxes) {
+      expect(b.left).toBeGreaterThanOrEqual(0);
+      expect(b.right).toBeLessThanOrEqual(390);
+    }
+    expect(await horizontalOverflow()).toBeLessThanOrEqual(1);
+
+    // New-subscription modal is fullscreen on mobile.
+    await page.getByTestId('new-subscription-btn').click();
+    const dialog = page.getByTestId('subscription-dialog');
+    await expect(dialog).toBeVisible();
+    const dlgBox = await dialog.boundingBox();
+    expect(dlgBox).not.toBeNull();
+    expect(Math.abs(dlgBox!.width - 390)).toBeLessThanOrEqual(2);
+    expect(Math.abs(dlgBox!.height - 844)).toBeLessThanOrEqual(4);
+    expect(dlgBox!.x).toBeLessThanOrEqual(2);
+    expect(dlgBox!.y).toBeLessThanOrEqual(2);
+
+    // Footer buttons are reachable inside the viewport.
+    const cancelBtn = dialog.getByRole('button', { name: 'Cancel' });
+    const createBtn = dialog.getByRole('button', { name: 'Create subscription' });
+    await expect(cancelBtn).toBeVisible();
+    await expect(createBtn).toBeVisible();
+    for (const btn of [cancelBtn, createBtn]) {
+      const b = await btn.boundingBox();
+      expect(b).not.toBeNull();
+      expect(b!.x).toBeGreaterThanOrEqual(0);
+      expect(b!.x + b!.width).toBeLessThanOrEqual(390);
+      expect(b!.y + b!.height).toBeLessThanOrEqual(844);
+      expect(b!.y + b!.height).toBeGreaterThan(780);
+    }
+
+    // Close works, then reopen and create a subscription from the fullscreen modal.
+    await cancelBtn.click();
+    await expect(dialog).toBeHidden();
+    await page.getByTestId('new-subscription-btn').click();
+    await expect(dialog).toBeVisible();
+    await dialog.locator('input[placeholder^="e.g. Cloudflare Pro"]').fill('Mobile Plan');
+    await dialog.locator('input[placeholder="Optional"]').fill('12');
+    await createBtn.click();
+    await expect(dialog).toBeHidden({ timeout: 15_000 });
+    await expect(page.locator('.toast__title').filter({ hasText: 'Subscription created' })).toBeVisible();
+
+    const mobileRow = section.locator('tbody tr[data-id]').filter({ hasText: 'Mobile Plan' });
+    await expect(mobileRow).toBeVisible();
+    await expect(mobileRow).toContainText('¥12.00');
+    expect(await horizontalOverflow()).toBeLessThanOrEqual(1);
+    expect((await apiListSubscriptions(page)).some((s) => s.name === 'Mobile Plan')).toBe(true);
+  });
+
+  test('H. auth: sign out, wrong password EN + ZH, revoked old cookie, login, reload persistence', async ({
+    page,
+    context,
+    request,
+  }) => {
+    const oldCookie = (await context.cookies()).find((c) => c.name === SESSION_COOKIE);
+    expect(oldCookie?.value).toBeTruthy();
+
+    // Sign out via the topbar button.
+    await page.getByTestId('signout-btn').click();
+    const usernameInput = page.locator('input[autocomplete="username"]');
+    await expect(usernameInput).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Sign in to SubsTracker');
+    await expect(page.getByTestId('new-subscription-btn')).toHaveCount(0);
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+
+    // Empty password is handled by localized inline validation (form is noValidate).
+    await page.locator('button[type="submit"]').click();
+    await expect(page.getByRole('alert')).toContainText('Password is required.');
+    await expect(usernameInput).toBeVisible();
+
+    // Logout revokes existing sessions: the old cookie is rejected at the API.
+    const oldCookieHeader = { Cookie: `${SESSION_COOKIE}=${oldCookie!.value}` };
+    const oldRes = await request.get(`${BASE_URL}/api/dashboard`, { headers: oldCookieHeader });
+    expect(oldRes.status()).toBe(401);
+
+    // Wrong password (EN) shows an inline error and stays on the login page.
+    await usernameInput.fill(ADMIN.username);
+    await page.locator('input[type="password"]').fill('WrongPassw0rd!');
+    await page.locator('button[type="submit"]').click();
+    const alert = page.getByRole('alert');
+    await expect(alert).toBeVisible();
+    await expect(alert).toContainText(/invalid username or password/i);
+    await expect(usernameInput).toBeVisible();
+    await expect(page.getByTestId('new-subscription-btn')).toHaveCount(0);
+
+    // Wrong password in Chinese shows the localized error.
+    await page.locator('button[data-locale="zh"]').click();
+    await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('登录 SubsTracker');
+    await page.locator('input[type="password"]').fill('WrongPassw0rd!');
+    await page.locator('button[type="submit"]').click();
+    await expect(page.getByRole('alert')).toContainText('用户名或密码错误。');
+    await page.locator('button[data-locale="en"]').click();
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Sign in to SubsTracker');
+
+    // Correct login returns to Overview.
+    await usernameInput.fill(ADMIN.username);
+    await page.locator('input[type="password"]').fill(ADMIN.password);
+    await page.locator('button[type="submit"]').click();
+    await expect(page.getByTestId('new-subscription-btn')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(OVERVIEW_HEADING_EN);
+    await waitForData(page);
+
+    // Session persists across a reload.
+    await page.reload();
+    await waitForData(page);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(OVERVIEW_HEADING_EN);
+
+    // The new session cookie differs from the revoked one and is accepted by the API.
+    const newCookies = await context.cookies();
+    const newCookie = newCookies.find((c) => c.name === SESSION_COOKIE);
+    expect(newCookie?.value).toBeTruthy();
+    expect(newCookie!.value).not.toBe(oldCookie!.value);
+    const oldResAgain = await request.get(`${BASE_URL}/api/dashboard`, { headers: oldCookieHeader });
+    expect(oldResAgain.status()).toBe(401);
+    const newRes = await request.get(`${BASE_URL}/api/dashboard`, {
+      headers: { Cookie: `${SESSION_COOKIE}=${newCookie!.value}` },
+    });
+    expect(newRes.status()).toBe(200);
+
+    // Keep the shared cookie fresh for any later run/retry.
+    sessionCookies = newCookies;
+  });
+});

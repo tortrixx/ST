@@ -1,0 +1,13 @@
+# Copy this file to `.dev.vars` for local development (`.dev.vars` is gitignored).
+# All values are optional: with none set, the first visit to the UI shows the
+# "Initialize workspace" form and creates the admin account in the local D1 DB.
+#
+# Wrangler loads `.dev.vars` for `npm run dev:worker`; the Vite dev server does not read it.
+
+# Optional: pre-create the admin account before the first UI visit.
+# When set (and setup is not complete), the setup form is skipped and you sign in
+# with this username/password. Remove it once you have initialized the workspace.
+# BOOTSTRAP_ADMIN_PASSWORD=
+
+# Optional: username for the bootstrapped admin (defaults to `admin`).
+# BOOTSTRAP_ADMIN_USERNAME=admin

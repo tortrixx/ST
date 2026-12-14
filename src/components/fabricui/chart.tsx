@@ -4,6 +4,7 @@ import * as React from "react";
 import { mount } from "@/lib/fabricui/mount";
 import { LineChart as LineChartEngine, BarChart as BarChartEngine } from "@/lib/fabricui/chart-engine";
 import { GooSlide } from "@/lib/fabricui/goo-slide";
+import { useLocale, useT } from "@/client/i18n";
 import "./chart.css";
 
 const useIsoLayoutEffect = typeof window !== "undefined" ? React.useLayoutEffect : React.useEffect;
@@ -51,7 +52,10 @@ export type LineChartProps = PlotProps & {
  * tooltip. New `labels` / `series` glide in. ← / → move the crosshair.
  * Pass the same arrays (memoised) unless the data has really changed.
  */
-export function LineChart({ labels, series, format, axis, ticks = "days", readout = "tooltip", glow = false, title = "Chart", className, ...props }: LineChartProps) {
+export function LineChart({ labels, series, format, axis, ticks = "days", readout = "tooltip", glow = false, title, className, ...props }: LineChartProps) {
+  const t = useT();
+  const locale = useLocale();
+  const resolvedTitle = title ?? t("fabric.chart.defaultTitle");
   const el = React.useRef<HTMLDivElement>(null);
   const engine = React.useRef<LineChartEngine | null>(null);
   const latest = React.useRef({ labels, series, format, axis });
@@ -67,11 +71,11 @@ export function LineChart({ labels, series, format, axis, ticks = "days", readou
       ticks,
       readout,
       glow,
-      title,
+      title: resolvedTitle,
     }));
     engine.current = m.instance;
     return () => { m.dispose(); engine.current = null; };
-  }, [ticks, readout, glow, title]);
+  }, [ticks, readout, glow, resolvedTitle, locale]);
 
   // new data: the lines glide to it
   useIsoLayoutEffect(() => {
@@ -80,7 +84,7 @@ export function LineChart({ labels, series, format, axis, ticks = "days", readou
     e.set({ labels, series });
   }, [labels, series]);
 
-  return <div ref={el} className={cx("fui fui-chart ch-plot", className)} tabIndex={0} role="figure" aria-label={title} {...props} />;
+  return <div ref={el} className={cx("fui fui-chart ch-plot", className)} tabIndex={0} role="figure" aria-label={resolvedTitle} {...props} />;
 }
 
 export type BarChartProps = PlotProps & {
@@ -102,7 +106,11 @@ export type BarChartProps = PlotProps & {
  * shows; the hovered bar takes the dither inside it, the others dim, and a
  * compact tooltip sits just above it. ← / → move between bars.
  */
-export function BarChart({ labels, values, color = "#338ced", name = "Value", format, axis, title = "Chart", className, ...props }: BarChartProps) {
+export function BarChart({ labels, values, color = "#338ced", name, format, axis, title, className, ...props }: BarChartProps) {
+  const t = useT();
+  const locale = useLocale();
+  const resolvedName = name ?? t("fabric.chart.value");
+  const resolvedTitle = title ?? t("fabric.chart.defaultTitle");
   const el = React.useRef<HTMLDivElement>(null);
   const fmt = React.useRef({ format, axis });
   useIsoLayoutEffect(() => { fmt.current = { format, axis }; });
@@ -112,15 +120,15 @@ export function BarChart({ labels, values, color = "#338ced", name = "Value", fo
       labels,
       values,
       color,
-      name,
+      name: resolvedName,
       format: v => (fmt.current.format ?? (x => String(x)))(v),
       axis: v => (fmt.current.axis ?? fmt.current.format ?? (x => String(x)))(v),
-      title,
+      title: resolvedTitle,
     }));
     return () => m.dispose();
-  }, [labels, values, color, name, title]);
+  }, [labels, values, color, resolvedName, resolvedTitle, locale]);
 
-  return <div ref={el} className={cx("fui fui-chart ch-plot", className)} tabIndex={0} role="figure" aria-label={title} {...props} />;
+  return <div ref={el} className={cx("fui fui-chart ch-plot", className)} tabIndex={0} role="figure" aria-label={resolvedTitle} {...props} />;
 }
 
 // ---------------------------------------------------------------- the card
@@ -156,8 +164,9 @@ export function ChartDelta({ value, className, children, ...props }: React.Compo
 
 /** A short colour key per series; the names stay in text colours. */
 export function ChartLegend({ items, className, ...props }: React.ComponentProps<"ul"> & { items: { name: string; color: string }[] }) {
+  const t = useT();
   return (
-    <ul className={cx("ch-legend", className)} aria-label="Legend" {...props}>
+    <ul className={cx("ch-legend", className)} aria-label={t("fabric.chart.legend")} {...props}>
       {items.map(s => <li key={s.name}><i style={{ background: s.color }} />{s.name}</li>)}
     </ul>
   );
@@ -177,7 +186,9 @@ export type ChartRangeProps<T extends string | number> = {
 
 /** A small segmented control (7D / 30D / 90D): the library's Segmented, compact. Its pill
  *  moves the same gooey way (goo-slide.js) and looks the same in both themes. */
-export function ChartRange<T extends string | number>({ options, value, defaultValue, onValueChange, label = "Range", className }: ChartRangeProps<T>) {
+export function ChartRange<T extends string | number>({ options, value, defaultValue, onValueChange, label, className }: ChartRangeProps<T>) {
+  const t = useT();
+  const resolvedLabel = label ?? t("fabric.chart.range");
   const [own, setOwn] = React.useState<T>(defaultValue ?? options[0].value);
   const cur = value ?? own;
   const idx = options.findIndex(o => o.value === cur);
@@ -195,7 +206,7 @@ export function ChartRange<T extends string | number>({ options, value, defaultV
   }, [idx]);
   React.useEffect(() => () => cancelAnimationFrame(slide.current?.raf ?? 0), []);
   return (
-    <div ref={root} className={cx("ch-range", className)} role="group" aria-label={label}>
+    <div ref={root} className={cx("ch-range", className)} role="group" aria-label={resolvedLabel}>
       <span ref={pill} className="ch-range__pill" aria-hidden="true" style={{ transform: `translateX(${x0}px)` }} />
       {options.map(o => (
         <button

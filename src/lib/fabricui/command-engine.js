@@ -5,6 +5,7 @@
  * the page's esc / match / highlight helpers, come in here.)
  */
 import { ClothDrop } from "./cloth-drop";
+import { t } from "@/client/i18n/core";
 
 let menus = 0;   // each menu's ids are its own (two menus can share item ids)
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -87,8 +88,22 @@ export class CommandMenu {
     });
     document.addEventListener("keydown", e => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        // Never open the palette on top of an open modal dialog: it would be inert/behind it.
+        if (!this.isOpen && document.querySelector("dialog[open], .dlg[data-open], .sheet[data-open]")) return;
         e.preventDefault();
         if (this.isOpen) this.close(); else this.open();
+        return;
+      }
+      if (!this.isOpen) return;
+      // Escape closes even if focus has not landed in the search field yet.
+      if (e.key === "Escape") {
+        e.preventDefault();
+        this.close();
+        return;
+      }
+      // Typing anywhere while the palette is open should search, not fall through to the page.
+      if (document.activeElement !== this.input && e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        this.input.focus({ preventScroll: true });
       }
     });
   }
@@ -105,8 +120,40 @@ export class CommandMenu {
     this.backdrop.dataset.state = "open";
     this.inner.inert = false;
     this.veil.pop();
-    this.input.focus({ preventScroll: true });
+    this.#focusInputWhenVisible();
     this.onOpenChange?.(true);
+  }
+
+  /**
+   * The cloth drop is async on a cold texture; while it prepares, `.cmd__body` is
+   * visibility:hidden and focus() is a no-op. Retry until the panel is actually visible.
+   */
+  #focusInputWhenVisible() {
+    const focus = () => {
+      if (this.isOpen) this.input.focus({ preventScroll: true });
+    };
+    focus();
+    requestAnimationFrame(focus);
+    const timers = [setTimeout(focus, 60), setTimeout(focus, 180), setTimeout(focus, 360)];
+    if (typeof MutationObserver === "undefined") {
+      timers.forEach(clearTimeout);
+      return;
+    }
+    const obs = new MutationObserver(() => {
+      if (!this.isOpen) {
+        obs.disconnect();
+        return;
+      }
+      if (this.root.hasAttribute("data-visible")) {
+        focus();
+        obs.disconnect();
+      }
+    });
+    obs.observe(this.root, { attributes: true, attributeFilter: ["data-visible"] });
+    setTimeout(() => {
+      obs.disconnect();
+      timers.forEach(clearTimeout);
+    }, 1600);
   }
 
   close() {
@@ -155,7 +202,7 @@ export class CommandMenu {
     });
     this.empty = document.createElement("div");
     this.empty.className = "cmd__empty";
-    this.empty.textContent = "No results";
+    this.empty.textContent = t("fabric.command.noResults");
     this.empty.hidden = true;
     this.content.append(this.empty);
   }

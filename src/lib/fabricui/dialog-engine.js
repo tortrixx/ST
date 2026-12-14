@@ -41,8 +41,11 @@ export class Dialog {
   open() {
     if (this.isOpen) return;
     this.root.setAttribute("data-open", "");
+    this.root.setAttribute("role", "dialog");
+    this.root.setAttribute("aria-modal", "true");
     this.backdrop.dataset.state = "open";
     this.inner.inert = false;
+    this.#setBackgroundInert(true);
     this.veil.pop();
     // the safe choice gets focus first
     // (or its first button, if it has no cancel)
@@ -52,11 +55,41 @@ export class Dialog {
   close(reason = "dismiss") {
     if (!this.isOpen) return;
     this.root.removeAttribute("data-open");
+    this.root.removeAttribute("role");
+    this.root.removeAttribute("aria-modal");
     this.backdrop.dataset.state = "closed";
     this.inner.inert = true;
     this.veil.unpop();
+    this.#setBackgroundInert(false);
     this.trigger.focus({ preventScroll: true });
     this.onClose?.(reason);
+  }
+
+  /** Make everything outside the dialog's ancestor chain inert while open (a11y: true modal). */
+  #setBackgroundInert(on) {
+    if (on) {
+      this._inerted = [];
+      let node = this.root;
+      while (node && node !== document.body) {
+        const parent = node.parentElement;
+        if (!parent) break;
+        for (const sib of Array.from(parent.children)) {
+          if (sib === node || sib === this.backdrop || sib === this.root) continue;
+          if (sib instanceof HTMLElement && !sib.inert) {
+            sib.inert = true;
+            this._inerted.push(sib);
+          }
+        }
+        node = parent;
+      }
+    } else {
+      for (const el of this._inerted ?? []) el.inert = false;
+      this._inerted = [];
+    }
+  }
+
+  destroy() {
+    this.#setBackgroundInert(false);
   }
 
   #onKey(e) {

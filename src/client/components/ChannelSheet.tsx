@@ -1,96 +1,249 @@
 import * as React from 'react';
-import { api, ApiError, type ChannelDto } from '@/client/api/client';
+import { api, type ChannelDto } from '@/client/api/client';
 import { ChannelIcon } from '@/client/components/ChannelIcon';
+import { Modal } from '@/client/components/Modal';
+import { useT, type MessageKey } from '@/client/i18n';
+import { formatChannelLabel } from '@/client/lib/channel-labels';
+import { describeChannelFailure, getErrorMessage } from '@/client/lib/errors';
 import type { ChannelId } from '@/domain/types';
 import { Badge } from '@/components/fabricui/badge';
 import { Button } from '@/components/fabricui/button';
 import { Checkbox } from '@/components/fabricui/checkbox';
 import { Field, FieldError, FieldHint, FieldLabel, Input } from '@/components/fabricui/input';
 import { Select } from '@/components/fabricui/select';
-import { Sheet } from '@/components/fabricui/sheet';
 import { Switch, SwitchRow } from '@/components/fabricui/switch';
 import { Textarea } from '@/components/fabricui/textarea';
 import { toast } from '@/components/fabricui/toast';
 
+interface ChannelFieldOption {
+  value: string;
+  /** A literal label (technical values such as HTTP methods). */
+  label?: string;
+  /** A translated label, preferred over `label` when present. */
+  labelKey?: MessageKey;
+}
+
 interface ChannelFieldSpec {
   key: string;
-  label: string;
+  labelKey: MessageKey;
   type: 'text' | 'url' | 'password' | 'select' | 'boolean' | 'textarea';
+  /** Technical format example kept verbatim in every language. */
   placeholder?: string;
+  placeholderKey?: MessageKey;
   hint?: string;
-  options?: { value: string; label: string }[];
+  hintKey?: MessageKey;
+  options?: ChannelFieldOption[];
   secret?: boolean;
 }
 
 const CHANNEL_SCHEMAS: Record<ChannelId, ChannelFieldSpec[]> = {
   telegram: [
-    { key: 'botToken', label: 'Bot Token', type: 'password', secret: true, placeholder: '123456:ABC-DEF…' },
-    { key: 'chatId', label: 'Chat ID', type: 'text', placeholder: '-1001234567890' },
-    { key: 'topicId', label: 'Topic ID (optional)', type: 'text', placeholder: 'Thread message_thread_id' },
+    {
+      key: 'botToken',
+      labelKey: 'channels.field.botToken',
+      type: 'password',
+      secret: true,
+      placeholder: '123456:ABC-DEF…',
+    },
+    { key: 'chatId', labelKey: 'channels.field.chatId', type: 'text', placeholder: '-1001234567890' },
+    {
+      key: 'topicId',
+      labelKey: 'channels.field.topicId',
+      type: 'text',
+      placeholderKey: 'channels.placeholder.telegramTopic',
+    },
   ],
   bark: [
-    { key: 'serverUrl', label: 'Server URL', type: 'url', placeholder: 'https://api.day.app' },
-    { key: 'deviceKey', label: 'Device Key', type: 'password', secret: true, placeholder: 'Your Bark key' },
-    { key: 'isArchive', label: 'Archive notifications', type: 'boolean' },
+    {
+      key: 'serverUrl',
+      labelKey: 'channels.field.serverUrl',
+      type: 'url',
+      placeholder: 'https://api.day.app',
+    },
+    {
+      key: 'deviceKey',
+      labelKey: 'channels.field.deviceKey',
+      type: 'password',
+      secret: true,
+      placeholderKey: 'channels.placeholder.barkDeviceKey',
+    },
+    { key: 'isArchive', labelKey: 'channels.field.isArchive', type: 'boolean' },
   ],
   notifyx: [
-    { key: 'apiKey', label: 'API Key', type: 'password', secret: true, placeholder: 'NotifyX API Key' },
+    {
+      key: 'apiKey',
+      labelKey: 'channels.field.apiKey',
+      type: 'password',
+      secret: true,
+      placeholderKey: 'channels.placeholder.notifyxApiKey',
+    },
   ],
   webhook: [
-    { key: 'url', label: 'Webhook URL', type: 'password', secret: true, placeholder: 'https://example.com/hook' },
+    {
+      key: 'url',
+      labelKey: 'channels.field.url',
+      type: 'password',
+      secret: true,
+      placeholder: 'https://example.com/hook',
+    },
     {
       key: 'method',
-      label: 'HTTP Method',
+      labelKey: 'channels.field.method',
       type: 'select',
-      options: [
-        { value: 'POST', label: 'POST' },
-        { value: 'PUT', label: 'PUT' },
-      ],
+      options: [{ value: 'POST', label: 'POST' }, { value: 'PUT', label: 'PUT' }],
     },
-    { key: 'headersJson', label: 'Custom Headers JSON (optional)', type: 'password', secret: true, placeholder: '{"X-Key":"..."}' },
-    { key: 'template', label: 'Body Template (optional)', type: 'textarea', placeholder: '{"title":"{{title}}","message":"{{message}}"}' },
+    {
+      key: 'headersJson',
+      labelKey: 'channels.field.headersJson',
+      type: 'password',
+      secret: true,
+      placeholder: '{"X-Key":"..."}',
+    },
+    {
+      key: 'template',
+      labelKey: 'channels.field.template',
+      type: 'textarea',
+      placeholder: '{"title":"{{title}}","message":"{{message}}"}',
+    },
   ],
   wecom: [
-    { key: 'webhookUrl', label: 'WeCom Webhook URL', type: 'password', secret: true, placeholder: 'https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=...' },
+    {
+      key: 'webhookUrl',
+      labelKey: 'channels.field.webhookUrl',
+      type: 'password',
+      secret: true,
+      placeholder: 'https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=...',
+    },
     {
       key: 'msgType',
-      label: 'Message Type',
+      labelKey: 'channels.field.msgType',
       type: 'select',
       options: [
-        { value: 'text', label: 'Text' },
-        { value: 'markdown', label: 'Markdown' },
+        { value: 'text', labelKey: 'channels.option.text' },
+        { value: 'markdown', labelKey: 'channels.option.markdown' },
       ],
     },
-    { key: 'atMobiles', label: 'Mention Mobiles (comma-separated)', type: 'text', placeholder: '13800138000' },
-    { key: 'atAll', label: 'Mention @all', type: 'boolean' },
+    {
+      key: 'atMobiles',
+      labelKey: 'channels.field.atMobiles',
+      type: 'text',
+      placeholder: '13800138000',
+    },
+    { key: 'atAll', labelKey: 'channels.field.atAll', type: 'boolean' },
   ],
   resend: [
-    { key: 'apiKey', label: 'Resend API Key', type: 'password', secret: true, placeholder: 're_...' },
-    { key: 'fromEmail', label: 'From Email', type: 'text', placeholder: 'alerts@yourdomain.com' },
-    { key: 'fromName', label: 'From Name (optional)', type: 'text', placeholder: 'SubsTracker' },
-    { key: 'toEmail', label: 'To Email', type: 'text', placeholder: 'you@yourdomain.com' },
+    {
+      key: 'apiKey',
+      labelKey: 'channels.field.resendApiKey',
+      type: 'password',
+      secret: true,
+      placeholder: 're_...',
+    },
+    {
+      key: 'fromEmail',
+      labelKey: 'channels.field.fromEmail',
+      type: 'text',
+      placeholder: 'alerts@yourdomain.com',
+    },
+    {
+      key: 'fromName',
+      labelKey: 'channels.field.fromName',
+      type: 'text',
+      placeholder: 'SubsTracker',
+    },
+    {
+      key: 'toEmail',
+      labelKey: 'channels.field.toEmail',
+      type: 'text',
+      placeholder: 'you@yourdomain.com',
+    },
   ],
   gotify: [
-    { key: 'serverUrl', label: 'Server URL', type: 'url', placeholder: 'https://gotify.example.com' },
-    { key: 'appToken', label: 'App Token', type: 'password', secret: true, placeholder: 'Gotify App Token' },
+    {
+      key: 'serverUrl',
+      labelKey: 'channels.field.serverUrl',
+      type: 'url',
+      placeholder: 'https://gotify.example.com',
+    },
+    {
+      key: 'appToken',
+      labelKey: 'channels.field.appToken',
+      type: 'password',
+      secret: true,
+      placeholderKey: 'channels.placeholder.gotifyAppToken',
+    },
   ],
   serverchan: [
-    { key: 'sendKey', label: 'SendKey', type: 'password', secret: true, placeholder: 'SCT...' },
+    {
+      key: 'sendKey',
+      labelKey: 'channels.field.sendKey',
+      type: 'password',
+      secret: true,
+      placeholder: 'SCT...',
+    },
   ],
   pushplus: [
-    { key: 'token', label: 'Token', type: 'password', secret: true, placeholder: 'PushPlus Token' },
-    { key: 'topic', label: 'Topic (optional)', type: 'text', placeholder: 'Group code' },
-    { key: 'channel', label: 'Channel (optional)', type: 'text', placeholder: 'wechat' },
+    {
+      key: 'token',
+      labelKey: 'channels.field.pushplusToken',
+      type: 'password',
+      secret: true,
+      placeholder: 'PushPlus Token',
+    },
+    {
+      key: 'topic',
+      labelKey: 'channels.field.pushplusTopic',
+      type: 'text',
+      placeholderKey: 'channels.placeholder.pushplusTopic',
+    },
+    {
+      key: 'channel',
+      labelKey: 'channels.field.channelOptional',
+      type: 'text',
+      placeholder: 'wechat',
+    },
   ],
   ntfy: [
-    { key: 'serverUrl', label: 'Server URL', type: 'url', placeholder: 'https://ntfy.sh' },
-    { key: 'topic', label: 'Topic', type: 'text', placeholder: 'my-substracker-alerts' },
-    { key: 'token', label: 'Access Token (optional)', type: 'password', secret: true, placeholder: 'tk_...' },
+    {
+      key: 'serverUrl',
+      labelKey: 'channels.field.serverUrl',
+      type: 'url',
+      placeholder: 'https://ntfy.sh',
+    },
+    {
+      key: 'topic',
+      labelKey: 'channels.field.ntfyTopic',
+      type: 'text',
+      placeholder: 'my-substracker-alerts',
+    },
+    {
+      key: 'token',
+      labelKey: 'channels.field.accessToken',
+      type: 'password',
+      secret: true,
+      placeholder: 'tk_...',
+    },
   ],
   wpush: [
-    { key: 'apiKey', label: 'API Key', type: 'password', secret: true, placeholder: 'WPush API Key' },
-    { key: 'channel', label: 'Channel (optional)', type: 'text', placeholder: 'wechat' },
-    { key: 'topicCode', label: 'Topic Code (optional)', type: 'text', placeholder: 'Topic code' },
+    {
+      key: 'apiKey',
+      labelKey: 'channels.field.apiKey',
+      type: 'password',
+      secret: true,
+      placeholderKey: 'channels.placeholder.wpushApiKey',
+    },
+    {
+      key: 'channel',
+      labelKey: 'channels.field.channelOptional',
+      type: 'text',
+      placeholder: 'wechat',
+    },
+    {
+      key: 'topicCode',
+      labelKey: 'channels.field.topicCode',
+      type: 'text',
+      placeholderKey: 'channels.placeholder.topicCode',
+    },
   ],
 };
 
@@ -102,6 +255,8 @@ export interface ChannelSheetProps {
 }
 
 export function ChannelSheet({ channel, open, onOpenChange, onSaved }: ChannelSheetProps) {
+  const fieldIdBase = React.useId();
+  const t = useT();
   const [enabled, setEnabled] = React.useState(false);
   const [config, setConfig] = React.useState<Record<string, unknown>>({});
   const [clearSecrets, setClearSecrets] = React.useState<Set<string>>(new Set());
@@ -118,6 +273,7 @@ export function ChannelSheet({ channel, open, onOpenChange, onSaved }: ChannelSh
   }, [channel, open]);
 
   const schema = channel ? CHANNEL_SCHEMAS[channel.id] ?? [] : [];
+  const channelName = channel ? formatChannelLabel(channel.id, channel.label) : '';
 
   function setField(key: string, val: unknown) {
     setConfig((prev) => ({ ...prev, [key]: val }));
@@ -156,13 +312,13 @@ export function ChannelSheet({ channel, open, onOpenChange, onSaved }: ChannelSh
         config,
         clearSecrets: Array.from(clearSecrets),
       });
-      toast.success(`${channel.label} saved`);
+      toast.success(t('channels.toast.saved', { channel: channelName }));
       await onSaved();
       onOpenChange(false);
     } catch (err) {
-      const msg = err instanceof ApiError ? err.message : 'Failed to save channel';
+      const msg = getErrorMessage(err, 'channels.error.saveFailed');
       setError(msg);
-      toast.error('Channel save failed', { description: msg });
+      toast.error(t('channels.toast.saveFailed'), { description: msg });
     } finally {
       setSaving(false);
     }
@@ -175,52 +331,61 @@ export function ChannelSheet({ channel, open, onOpenChange, onSaved }: ChannelSh
     try {
       const res = await api.testChannel(channel.id, { enabled: true, config });
       if (res.ok) {
-        toast.success(`${channel.label} test delivered`, {
-          description: res.responseExcerpt || 'HTTP 2xx received',
+        toast.success(t('channels.toast.testDelivered', { channel: channelName }), {
+          description: res.responseExcerpt || t('channels.test.http2xx'),
         });
       } else {
-        const msg = res.error || res.responseExcerpt || 'Delivery failed';
+        const msg = describeChannelFailure(res.error || res.responseExcerpt || t('channels.test.deliveryFailed'));
         setError(msg);
-        toast.error(`${channel.label} test failed`, { description: msg });
+        toast.error(t('channels.toast.testFailed', { channel: channelName }), { description: msg });
       }
     } catch (err) {
-      const msg = err instanceof ApiError ? err.message : 'Test request failed';
+      const msg = getErrorMessage(err, 'channels.error.testFailed');
       setError(msg);
-      toast.error('Channel test error', { description: msg });
+      toast.error(t('channels.toast.testError'), { description: msg });
     } finally {
       setTesting(false);
     }
   }
 
   return (
-    <Sheet
+    <Modal
       open={open}
       onOpenChange={onOpenChange}
-      onFormSubmit={() => {
-        if (!saving && channel) void handleSave();
-      }}
-      trigger={<span style={{ display: 'none' }} aria-hidden="true" />}
       title={
         channel ? (
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
             <ChannelIcon id={channel.id} size={18} />
-            <span>Configure {channel.label}</span>
+            <span>{t('channels.title.configure', { channel: channelName })}</span>
           </span>
         ) : (
-          'Channel'
+          t('channels.title.fallback')
         )
       }
-      description="Secrets are write-only; existing keys remain untouched unless edited or explicitly cleared."
+      description={t('channels.description')}
+      size="md"
+      testId="channel-dialog"
+      closeLabel={t('channels.closeLabel')}
+      dismissible={!saving}
+      onSubmit={() => {
+        if (!saving && channel) void handleSave();
+      }}
+      footerLeading={<span className="st-modal__hint">{t('channels.footerHint')}</span>}
       footer={
         <>
-          <Button variant="soft" type="button" onClick={handleTest} disabled={testing || saving || !channel}>
-            {testing ? 'Testing…' : 'Send test'}
+          <Button
+            variant="soft"
+            type="button"
+            onClick={handleTest}
+            disabled={testing || saving || !channel}
+          >
+            {testing ? t('channels.action.testing') : t('channels.action.sendTest')}
           </Button>
-          <Button variant="ghost" data-close="cancel" disabled={saving}>
-            Cancel
+          <Button variant="ghost" type="button" onClick={() => onOpenChange(false)} disabled={saving}>
+            {t('common.cancel')}
           </Button>
           <Button variant="primary" type="submit" disabled={saving || !channel}>
-            {saving ? 'Saving…' : 'Save channel'}
+            {saving ? t('common.saving') : t('channels.action.save')}
           </Button>
         </>
       }
@@ -241,18 +406,26 @@ export function ChannelSheet({ channel, open, onOpenChange, onSaved }: ChannelSh
             }}
           >
             <div>
-              <div style={{ fontSize: 13, fontWeight: 600 }}>Enable {channel.label}</div>
+              <div style={{ fontSize: 13, fontWeight: 600 }}>
+                {t('channels.enable', { channel: channelName })}
+              </div>
               <div style={{ fontSize: 12, color: 'var(--fabric-text-dim)' }}>
-                Include this channel in scheduled and test notifications.
+                {t('channels.enableDesc')}
               </div>
             </div>
-            <Switch checked={enabled} onCheckedChange={setEnabled} />
+            <Switch
+              checked={enabled}
+              onCheckedChange={setEnabled}
+              aria-label={t('channels.enable', { channel: channelName })}
+            />
           </SwitchRow>
 
           {schema.map((field) => {
             const val = config[field.key];
             const hasStored = Boolean(channel.hasSecret[field.key]);
             const isCleared = clearSecrets.has(field.key);
+            const fieldLabel = t(field.labelKey);
+            const fieldId = `${fieldIdBase}-${field.key}`;
 
             if (field.type === 'boolean') {
               return (
@@ -267,10 +440,11 @@ export function ChannelSheet({ channel, open, onOpenChange, onSaved }: ChannelSh
                     cursor: 'pointer',
                   }}
                 >
-                  <span style={{ fontSize: 13, fontWeight: 500 }}>{field.label}</span>
+                  <span style={{ fontSize: 13, fontWeight: 500 }}>{fieldLabel}</span>
                   <Switch
                     checked={Boolean(val)}
                     onCheckedChange={(checked) => setField(field.key, checked)}
+                    aria-label={fieldLabel}
                   />
                 </SwitchRow>
               );
@@ -279,10 +453,13 @@ export function ChannelSheet({ channel, open, onOpenChange, onSaved }: ChannelSh
             if (field.type === 'select' && field.options) {
               return (
                 <Field key={field.key} as="div">
-                  <FieldLabel>{field.label}</FieldLabel>
+                  <FieldLabel>{fieldLabel}</FieldLabel>
                   <Select
-                    label={field.label}
-                    options={field.options}
+                    label={fieldLabel}
+                    options={field.options.map((option) => ({
+                      value: option.value,
+                      label: option.labelKey ? t(option.labelKey) : option.label ?? option.value,
+                    }))}
                     value={String(val ?? field.options[0].value)}
                     onValueChange={(v) => setField(field.key, v)}
                   />
@@ -293,12 +470,15 @@ export function ChannelSheet({ channel, open, onOpenChange, onSaved }: ChannelSh
             if (field.type === 'textarea') {
               return (
                 <Field key={field.key} as="div">
-                  <FieldLabel>{field.label}</FieldLabel>
+                  <FieldLabel htmlFor={fieldId}>{fieldLabel}</FieldLabel>
                   <Textarea
+                    id={fieldId}
                     autoGrow
                     value={typeof val === 'string' ? val : ''}
                     onChange={(e) => setField(field.key, e.target.value)}
-                    placeholder={field.placeholder}
+                    placeholder={
+                      field.placeholderKey ? t(field.placeholderKey) : field.placeholder
+                    }
                   />
                 </Field>
               );
@@ -307,19 +487,30 @@ export function ChannelSheet({ channel, open, onOpenChange, onSaved }: ChannelSh
             return (
               <Field key={field.key} as="div">
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                  <FieldLabel>{field.label}</FieldLabel>
+                  <FieldLabel htmlFor={fieldId}>{fieldLabel}</FieldLabel>
                   {field.secret && hasStored && !isCleared && (
-                    <Badge size="sm" variant="success">Stored</Badge>
+                    <Badge size="sm" variant="success">
+                      {t('channels.badge.stored')}
+                    </Badge>
                   )}
                   {field.secret && isCleared && (
-                    <Badge size="sm" variant="danger">Will clear</Badge>
+                    <Badge size="sm" variant="danger">
+                      {t('channels.badge.willClear')}
+                    </Badge>
                   )}
                 </div>
                 <Input
+                  id={fieldId}
                   type={field.type === 'password' ? 'password' : field.type === 'url' ? 'url' : 'text'}
                   value={typeof val === 'string' ? val : ''}
                   onChange={(e) => setField(field.key, e.target.value)}
-                  placeholder={hasStored ? '******** (stored)' : field.placeholder}
+                  placeholder={
+                    hasStored
+                      ? t('channels.placeholder.stored')
+                      : field.placeholderKey
+                        ? t(field.placeholderKey)
+                        : field.placeholder
+                  }
                   disabled={isCleared}
                   autoComplete="off"
                 />
@@ -339,10 +530,12 @@ export function ChannelSheet({ channel, open, onOpenChange, onSaved }: ChannelSh
                       checked={isCleared}
                       onChange={(e) => toggleClearSecret(field.key, e.target.checked)}
                     />
-                    Clear stored secret on save
+                    {t('channels.action.clearStored')}
                   </label>
                 )}
-                {field.hint && <FieldHint>{field.hint}</FieldHint>}
+                {(field.hintKey || field.hint) && (
+                  <FieldHint>{field.hintKey ? t(field.hintKey) : field.hint}</FieldHint>
+                )}
               </Field>
             );
           })}
@@ -350,6 +543,6 @@ export function ChannelSheet({ channel, open, onOpenChange, onSaved }: ChannelSh
           {error && <FieldError role="alert">{error}</FieldError>}
         </div>
       )}
-    </Sheet>
+    </Modal>
   );
 }

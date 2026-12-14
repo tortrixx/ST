@@ -3,6 +3,7 @@
 import * as React from "react";
 import { mount } from "@/lib/fabricui/mount";
 import { CalendarDropdown } from "@/lib/fabricui/calendar-engine";
+import { useLocale, useT } from "@/client/i18n";
 import "./calendar.css";
 
 const useIsoLayoutEffect = typeof window !== "undefined" ? React.useLayoutEffect : React.useEffect;
@@ -55,17 +56,17 @@ const CAL_ICON = [
 ];
 
 const strip = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
-const fmt = (d: Date, weekday?: "short" | "long") => d.toLocaleDateString("en-US", { weekday, month: "short", day: "numeric" });
+const fmt = (d: Date, weekday: "short" | "long" | undefined, locale: string) => d.toLocaleDateString(locale, { weekday, month: "short", day: "numeric" });
 const sameDay = (a: Date | null | undefined, b: Date | null | undefined) => (a ? a.getTime() : -1) === (b ? strip(b).getTime() : -1);
 
 /** The trigger's text for a value, as the engine writes it (for the first paint, before it runs). */
-function labelText(start: Date | null, end: Date | null, placeholder: string) {
+function labelText(start: Date | null, end: Date | null, placeholder: string, locale: string) {
   if (!start) return placeholder;
   start = strip(start);
   end = strip(end ?? start);
-  if (start.getTime() === end.getTime()) return fmt(start, "long");
-  if (start.getMonth() === end.getMonth() && start.getFullYear() === end.getFullYear()) return `${fmt(start)} – ${end.getDate()}`;
-  return `${fmt(start)} – ${fmt(end)}`;
+  if (start.getTime() === end.getTime()) return fmt(start, "long", locale);
+  if (start.getMonth() === end.getMonth() && start.getFullYear() === end.getFullYear()) return `${fmt(start, undefined, locale)} – ${end.getDate()}`;
+  return `${fmt(start, undefined, locale)} – ${fmt(end, undefined, locale)}`;
 }
 
 /**
@@ -76,9 +77,12 @@ function labelText(start: Date | null, end: Date | null, placeholder: string) {
  * picks. Arrow keys move through the days, Escape or a click outside closes.
  */
 export function Calendar(props: CalendarProps) {
-  const { mode = "range", value, defaultValue, onValueChange, placeholder = "Pick a date", presets, className } = props;
+  const t = useT();
+  const reactLocale = useLocale();
+  const intl = reactLocale === "zh" ? "zh-CN" : "en-US";
+  const { mode = "range", value, defaultValue, onValueChange, placeholder = t("fabric.calendar.placeholder"), presets, className } = props;
   const single = mode === "single";
-  const panelLabel = props.panelLabel ?? (single ? "Choose a date" : "Choose dates");
+  const panelLabel = props.panelLabel ?? (single ? t("fabric.calendar.chooseDate") : t("fabric.calendar.chooseDates"));
   const labelledBy = props["aria-labelledby"];
   const root = React.useRef<HTMLDivElement>(null);
   const engine = React.useRef<CalendarDropdown | null>(null);
@@ -94,7 +98,7 @@ export function Calendar(props: CalendarProps) {
     const r = v as DateRange | undefined;
     return { start: r?.start ?? null, end: r?.end ?? null };   // (no date: the engine opens on today once mounted)
   });
-  const [initialLabel] = React.useState(() => labelText(initial.start, initial.end, placeholder));
+  const [initialLabel] = React.useState(() => labelText(initial.start, initial.end, placeholder, intl));
 
   useIsoLayoutEffect(() => {
     const m = mount(() => new CalendarDropdown(root.current!, {
@@ -102,12 +106,18 @@ export function Calendar(props: CalendarProps) {
       placeholder,
       start: initial.start,
       end: initial.end,
+      locale: intl,
       onChange: (v: unknown) => onChange.current?.(v),
     }));
     engine.current = m.instance;
     return () => { m.dispose(); engine.current = null; };
     // set up once; the value is synced below
   }, []);
+
+  // follow language / placeholder changes without losing the picked value
+  React.useEffect(() => {
+    engine.current?.setLocale(intl, placeholder);
+  }, [intl, placeholder]);
 
   // controlled: follow the prop (the engine keeps its own state on a pick)
   React.useEffect(() => {
@@ -148,21 +158,21 @@ export function Calendar(props: CalendarProps) {
               {presets && presets.length > 0 && (
                 <div className="cal__presets">
                   {presets.map(p => (
-                    <button key={p.label} className="cal__preset" type="button" data-preset={p.days}>{p.label}</button>
+                    <button key={p.days} className="cal__preset" type="button" data-preset={p.days}>{p.label}</button>
                   ))}
                 </div>
               )}
               <div className="cal__nav">
-                <button className="cal__step" type="button" data-step="-1" aria-label="Previous month">
+                <button className="cal__step" type="button" data-step="-1" aria-label={t("fabric.calendar.previousMonth")}>
                   <svg className="icon icon--sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6C15 6 9.00001 10.4189 9 12C8.99999 13.5812 15 18 15 18" /></svg>
                 </button>
                 <span className="cal__month" data-month="" aria-live="polite" />
-                <button className="cal__step" type="button" data-step="1" aria-label="Next month">
+                <button className="cal__step" type="button" data-step="1" aria-label={t("fabric.calendar.nextMonth")}>
                   <svg className="icon icon--sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.00005 6C9.00005 6 15 10.4189 15 12C15 13.5812 9 18 9 18" /></svg>
                 </button>
               </div>
               <div className="cal__weekdays" aria-hidden="true">
-                <span>S</span><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span>
+                {t("fabric.calendar.weekdays").split(",").map((d, i) => <span key={`${d}-${i}`}>{d}</span>)}
               </div>
               <div className="cal__grid" data-grid="" />
             </div>

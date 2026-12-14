@@ -111,6 +111,11 @@ function isBlockedIpv6(hostname: string): boolean {
     return true;
   }
 
+  // fec0::/10 (Deprecated site-local)
+  if ((words[0] & 0xffc0) === 0xfec0) {
+    return true;
+  }
+
   // ff00::/8 (Multicast)
   if ((words[0] & 0xff00) === 0xff00) {
     return true;
@@ -233,4 +238,282 @@ export function validateExternalUrl(rawUrl: string, fieldName = 'url'): URL {
   }
 
   return parsed;
+}
+
+export function isIpLiteralHost(hostname: string): boolean {
+  const clean =
+    hostname.startsWith('[') && hostname.endsWith(']') ? hostname.slice(1, -1) : hostname;
+  if (parseIpv4Quad(clean)) return true;
+  return clean.includes(':') && expandIpv6ToWords(clean) !== null;
+}
+
+export function isBlockedIpAddress(value: string): boolean {
+  const clean = value.startsWith('[') && value.endsWith(']') ? value.slice(1, -1) : value;
+  const ipv4 = parseIpv4Quad(clean);
+  if (ipv4) return isBlockedIpv4(ipv4);
+  if (clean.includes(':')) return isBlockedIpv6(clean);
+  return false;
+}
+
+/**
+ * Resolves a hostname to its IP addresses (A + AAAA). Rejections with a non-Ssrf error are treated
+ * as resolver network errors and fail open; private/reserved answers are handled by the caller.
+ */
+export type DnsResolver = (hostname: string) => Promise<string[]>;
+
+export class DnsResolutionError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'DnsResolutionError';
+  }
+}
+
+/** One record family resolved while the other failed: fail CLOSED so the unknown family cannot hide a private IP. */
+export class DnsPartialResolutionError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'DnsPartialResolutionError';
+  }
+}
+
+export const DOH_ENDPOINT = 'https://cloudflare-dns.com/dns-query';
+const DOH_TIMEOUT_MS = 3_000;
+
+async function queryDoh(hostname: string, type: 'A' | 'AAAA'): Promise<string[]> {
+  const url = `${DOH_ENDPOINT}?name=${encodeURIComponent(hostname)}&type=${type}`;
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      headers: { accept: 'application/dns-json' },
+      redirect: 'manual',
+      signal: AbortSignal.timeout(DOH_TIMEOUT_MS),
+    });
+  } catch (err) {
+    throw new DnsResolutionError(
+      `DNS-over-HTTPS request failed: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
+  if (!res.ok) {
+    throw new DnsResolutionError(`DNS-over-HTTPS returned HTTP ${res.status}`);
+  }
+  let json: unknown;
+  try {
+    json = await res.json();
+  } catch {
+    throw new DnsResolutionError('DNS-over-HTTPS returned invalid JSON');
+  }
+  if (!json || typeof json !== 'object') {
+    throw new DnsResolutionError('DNS-over-HTTPS returned an unexpected payload');
+  }
+  const dnsStatus = (json as { Status?: unknown }).Status;
+  // Status 0 = NOERROR. NXDOMAIN/SERVFAIL/REFUSED etc. mean the answer is not authoritative:
+  // treat it as a resolver failure so callers fail open instead of silently treating it as "no IPs".
+  if (typeof dnsStatus === 'number' && dnsStatus !== 0) {
+    throw new DnsResolutionError(`DNS-over-HTTPS returned DNS status ${dnsStatus}`);
+  }
+  const answer = (json as { Answer?: unknown }).Answer;
+  if (!Array.isArray(answer)) return [];
+  const expectedType = type === 'A' ? 1 : 28;
+  const ips: string[] = [];
+  for (const entry of answer) {
+    if (!entry || typeof entry !== 'object') continue;
+    const record = entry as { type?: unknown; data?: unknown };
+    if (record.type === expectedType && typeof record.data === 'string') {
+      ips.push(record.data);
+    }
+  }
+  return ips;
+}
+
+/**
+ * Default DNS-over-HTTPS resolver. Queries both A and AAAA records. Fails with DnsResolutionError
+ * only when both queries fail (network/HTTP/protocol error), so callers can fail open on resolver
+ * outages while still blocking any private/reserved answer that was successfully resolved.
+ */
+export async function defaultDohResolver(hostname: string): Promise<string[]> {
+  const results = await Promise.allSettled([queryDoh(hostname, 'A'), queryDoh(hostname, 'AAAA')]);
+  const answers: string[] = [];
+  let errorCount = 0;
+  for (const result of results) {
+    if (result.status === 'fulfilled') {
+      answers.push(...result.value);
+    } else {
+      errorCount += 1;
+    }
+  }
+  if (errorCount === results.length) {
+    // Complete resolver outage: callers fail open (the subsequent fetch would fail anyway).
+    throw new DnsResolutionError(`DNS-over-HTTPS resolution failed for "${hostname}"`);
+  }
+  if (errorCount > 0) {
+    // Partial failure (e.g. A timed out while AAAA had no record) must not silently pass: the
+    // missing family could resolve to a private address. Fail closed for safety.
+    throw new DnsPartialResolutionError(
+      `DNS-over-HTTPS could not resolve both A and AAAA for "${hostname}"`,
+    );
+  }
+  return answers;
+}
+
+let activeDnsResolver: DnsResolver = defaultDohResolver;
+
+export function setDnsResolver(resolver: DnsResolver | null): void {
+  activeDnsResolver = resolver ?? defaultDohResolver;
+}
+
+export function getDnsResolver(): DnsResolver {
+  return activeDnsResolver;
+}
+
+async function validateHostnameResolution(
+  hostname: string,
+  fieldName: string,
+  resolver: DnsResolver,
+): Promise<void> {
+  const host = hostname.toLowerCase().replace(/\.+$/, '');
+  if (!host || isIpLiteralHost(host)) return;
+
+  let answers: string[];
+  try {
+    answers = await resolver(host);
+  } catch (err) {
+    if (err instanceof SsrfValidationError) throw err;
+    if (err instanceof DnsPartialResolutionError) {
+      throw new SsrfValidationError(
+        `${fieldName} hostname "${host}" could not be fully resolved (DNS-over-HTTPS partial failure)`,
+      );
+    }
+    // Complete resolver outage: fail open (fetch will still fail if DNS is unavailable).
+    return;
+  }
+  if (!Array.isArray(answers)) return;
+  for (const answer of answers) {
+    if (typeof answer === 'string' && isBlockedIpAddress(answer)) {
+      throw new SsrfValidationError(
+        `${fieldName} hostname "${host}" resolves to a blocked private/loopback/reserved address`,
+      );
+    }
+  }
+}
+
+/**
+ * Synchronous literal/URL validation followed by async DNS-over-HTTPS resolution of non-literal
+ * hostnames. Private/reserved DNS answers are blocked; resolver network errors fail open.
+ */
+export async function validateExternalUrlAsync(
+  rawUrl: string,
+  fieldName = 'url',
+  options: { resolver?: DnsResolver } = {},
+): Promise<URL> {
+  const parsed = validateExternalUrl(rawUrl, fieldName);
+  const resolver = options.resolver ?? activeDnsResolver;
+  await validateHostnameResolution(parsed.hostname, fieldName, resolver);
+  return parsed;
+}
+
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+export const MAX_FETCH_REDIRECTS = 3;
+
+export interface SafeFetchOptions {
+  timeoutMs?: number;
+  maxRedirects?: number;
+  fieldName?: string;
+  resolver?: DnsResolver;
+}
+
+/**
+ * SSRF-safe fetch: validates the initial URL + DNS answers, follows redirects manually (at most
+ * `maxRedirects`, default 3) validating and DNS-resolving every Location target, and never lets the
+ * runtime auto-follow a redirect to an internal address.
+ */
+export async function safeFetchWithRedirects(
+  input: string | URL,
+  init: RequestInit = {},
+  options: SafeFetchOptions = {},
+): Promise<Response> {
+  const timeoutMs = options.timeoutMs ?? 10_000;
+  const maxRedirects = options.maxRedirects ?? MAX_FETCH_REDIRECTS;
+  const fieldName = options.fieldName ?? 'url';
+  const resolver = options.resolver ?? activeDnsResolver;
+  const signal = init.signal ?? AbortSignal.timeout(timeoutMs);
+
+  let currentUrl = await validateExternalUrlAsync(input.toString(), fieldName, { resolver });
+  let method = (init.method ?? 'GET').toUpperCase();
+  const headers = new Headers(init.headers);
+  let body: BodyInit | null | undefined = init.body;
+  let redirects = 0;
+
+  for (;;) {
+    const res = await fetch(currentUrl.toString(), {
+      ...init,
+      method,
+      headers,
+      body,
+      redirect: 'manual',
+      signal,
+    });
+
+    if (!REDIRECT_STATUSES.has(res.status)) {
+      return res;
+    }
+
+    const location = res.headers.get('location');
+    if (!location) {
+      return res;
+    }
+
+    if (redirects >= maxRedirects) {
+      try {
+        await res.body?.cancel();
+      } catch {
+        // Ignore body cancellation errors
+      }
+      throw new SsrfValidationError(`${fieldName} exceeded the maximum of ${maxRedirects} redirects`);
+    }
+
+    let resolvedLocation: URL;
+    try {
+      resolvedLocation = new URL(location, currentUrl);
+    } catch {
+      throw new SsrfValidationError(`${fieldName} redirect location is not a valid URL`);
+    }
+    const nextUrl = await validateExternalUrlAsync(
+      resolvedLocation.toString(),
+      `${fieldName} redirect`,
+      { resolver },
+    );
+
+    // Fetch semantics: 303 switches non-GET/HEAD to GET; 301/302 only rewrite POST to GET
+    // (a PUT webhook must keep its method and body when a trailing-slash redirect hits).
+    if (res.status === 303 && method !== 'GET' && method !== 'HEAD') {
+      method = 'GET';
+      body = undefined;
+      headers.delete('content-type');
+      headers.delete('content-length');
+    } else if ((res.status === 301 || res.status === 302) && method === 'POST') {
+      method = 'GET';
+      body = undefined;
+      headers.delete('content-type');
+      headers.delete('content-length');
+    }
+
+    // Never forward credentials or custom headers to a different origin after a redirect.
+    if (nextUrl.origin !== currentUrl.origin) {
+      const safeHeaders = new Set(['content-type', 'accept', 'user-agent']);
+      for (const headerName of [...headers.keys()]) {
+        if (!safeHeaders.has(headerName.toLowerCase())) {
+          headers.delete(headerName);
+        }
+      }
+    }
+
+    try {
+      await res.body?.cancel();
+    } catch {
+      // Ignore body cancellation errors
+    }
+
+    currentUrl = nextUrl;
+    redirects += 1;
+  }
 }

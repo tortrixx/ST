@@ -1,0 +1,119 @@
+name: CI
+
+# Pull requests + pushes to main / feature branches.
+# Jobs:
+#   quality — typecheck, unit/worker/acceptance tests, production build
+#   e2e     — Playwright browser suite against a real local worker on 127.0.0.1:8788
+#             (fresh local D1 in .wrangler/e2e-<port>, built ./dist SPA served by the worker)
+# No secrets are required for CI. Permissions are read-only.
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+      - 'feat/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    name: Typecheck, tests & build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Production dependency audit
+        # Runtime dependencies must stay clean (`npm audit --omit=dev` = 0). Dev-only advisories
+        # in wrangler/vitest tooling are tracked in ROADMAP.md and do not gate CI.
+        run: npm run audit:prod
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Unit, worker & acceptance tests
+        run: npm test
+
+      - name: Build SPA
+        run: npm run build
+
+      - name: Upload build output
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: dist
+          path: dist/
+          retention-days: 7
+          if-no-files-found: error
+
+  e2e:
+    name: Playwright browser E2E
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            playwright-${{ runner.os }}-
+
+      - name: Install Playwright Chromium (with OS dependencies)
+        run: npx playwright install --with-deps chromium
+
+      - name: Build SPA
+        run: npm run build
+
+      - name: Run browser E2E
+        # The webServer harness serves the freshly built ./dist and resets .wrangler/e2e-<port>.
+        run: npm run e2e
+        env:
+          CI: 'true'
+          E2E_SKIP_BUILD: '1'
+
+      - name: Upload Playwright HTML report
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: playwright-report
+          path: playwright-report/
+          retention-days: 14
+          if-no-files-found: ignore
+
+      - name: Upload Playwright traces, screenshots & videos
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: test-results
+          path: test-results/
+          retention-days: 14
+          if-no-files-found: ignore

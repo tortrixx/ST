@@ -58,15 +58,26 @@ describe('reminder rules validation and dual-track evaluation', () => {
       },
     ]);
 
-    // 3 days before, outside digestHour -> suppressed
-    const outsideDigest = evaluateSubscriptionReminders({
+    // 3 days before, before digestHour (08:00 local) -> suppressed
+    const beforeDigest = evaluateSubscriptionReminders({
+      subscription: sub,
+      today: '2025-05-07',
+      localHour: 8,
+      digestHour: 9,
+      now: new Date('2025-05-07T00:00:00.000Z'),
+    });
+    expect(beforeDigest.candidates).toEqual([]);
+
+    // 3 days before, AFTER digestHour (14:00 local, e.g. retry after a failed 09:00 run or DST
+    // skip) -> still fires; dedupeKey prevents duplicate delivery.
+    const afterDigest = evaluateSubscriptionReminders({
       subscription: sub,
       today: '2025-05-07',
       localHour: 14,
       digestHour: 9,
       now: new Date('2025-05-07T06:00:00.000Z'),
     });
-    expect(outsideDigest.candidates).toEqual([]);
+    expect(afterDigest.candidates).toEqual(atDigest.candidates);
 
     // digestHour = null allows offset reminder at any hour (dedupeKey prevents duplicate firing)
     const anyHour = evaluateSubscriptionReminders({

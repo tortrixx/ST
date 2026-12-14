@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   MAX_CATCHUP_CYCLES_LUNAR,
   MAX_CATCHUP_CYCLES_SOLAR,
@@ -26,6 +26,7 @@ import type { Bindings } from '../../src/worker/env';
 import { redactSecrets } from '../../src/worker/notify/channel';
 import { validateExternalUrl } from '../../src/worker/notify/ssrf';
 import { runScheduler } from '../../src/worker/scheduler';
+import { resetTestDnsResolver, usePublicTestDnsResolver } from '../worker/dns-fixture';
 import { MockD1Database } from '../worker/mock-d1';
 
 function extractCookiePair(setCookieHeader: string | null): string {
@@ -34,7 +35,12 @@ function extractCookiePair(setCookieHeader: string | null): string {
 }
 
 describe('Challenger Regression & Boundary Suite (Shard 1)', () => {
+  beforeEach(() => {
+    usePublicTestDnsResolver();
+  });
+
   afterEach(() => {
+    resetTestDnsResolver();
     vi.restoreAllMocks();
   });
 

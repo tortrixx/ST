@@ -1,7 +1,13 @@
 import { Hono } from 'hono';
 import type { AppEnv } from '../env';
 import { requireAuth } from '../auth/middleware';
-import { exportBackupData, restoreBackupData, type BackupPayload } from '../db/repositories';
+import {
+  BackupValidationError,
+  exportBackupData,
+  restoreBackupData,
+  type BackupPayload,
+} from '../db/repositories';
+import { jsonBodyError, readJsonObject } from '../http';
 import { SsrfValidationError } from '../notify/ssrf';
 
 export const backupRoutes = new Hono<AppEnv>();
@@ -16,35 +22,40 @@ backupRoutes.get('/backup', async (c) => {
 });
 
 backupRoutes.post('/restore', async (c) => {
-  let body: {
-    backup?: BackupPayload;
-    mode?: unknown;
-    allowEmpty?: unknown;
-  };
-  try {
-    body = await c.req.json();
-  } catch {
-    return c.json({ error: 'Invalid JSON request body', code: 'BAD_REQUEST' }, 400);
-  }
+  const parsed = await readJsonObject(c);
+  if (!parsed.ok) return jsonBodyError(c, parsed);
+  const body = parsed.body;
 
   const mode = body.mode === 'replace' ? 'replace' : body.mode === 'merge' ? 'merge' : null;
   if (!mode) {
     return c.json({ error: "mode must be 'merge' or 'replace'", code: 'VALIDATION_ERROR' }, 400);
   }
-  if (!body.backup) {
+  if (body.backup === undefined || body.backup === null) {
     return c.json({ error: 'backup payload is required', code: 'VALIDATION_ERROR' }, 400);
+  }
+  // BACKUP-02: only the literal boolean `true` may authorize an empty replace restore.
+  if (body.allowEmpty !== undefined && typeof body.allowEmpty !== 'boolean') {
+    return c.json({ error: 'allowEmpty must be a boolean', code: 'VALIDATION_ERROR' }, 400);
   }
 
   try {
     const restored = await restoreBackupData(
       c.env.DB,
-      body.backup,
+      body.backup as BackupPayload,
       mode,
-      Boolean(body.allowEmpty),
+      body.allowEmpty === true,
     );
     return c.json({ ok: true, mode, restored });
   } catch (err) {
-    const code = err instanceof SsrfValidationError ? err.code : 'RESTORE_ERROR';
-    return c.json({ error: err instanceof Error ? err.message : String(err), code }, 400);
+    // Only user-input/SSRF validation failures are 400s. Unexpected DB/internal failures are logged
+    // server-side and returned as a generic 500 so SQL/schema details never reach the client.
+    if (err instanceof SsrfValidationError) {
+      return c.json({ error: err.message, code: err.code }, 400);
+    }
+    if (err instanceof BackupValidationError) {
+      return c.json({ error: err.message, code: 'RESTORE_ERROR' }, 400);
+    }
+    console.error('Restore failed unexpectedly:', err);
+    return c.json({ error: 'Restore failed due to an internal error', code: 'INTERNAL_ERROR' }, 500);
   }
 });

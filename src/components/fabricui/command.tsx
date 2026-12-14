@@ -3,6 +3,7 @@
 import * as React from "react";
 import { mount } from "@/lib/fabricui/mount";
 import { CommandMenu as CommandEngine } from "@/lib/fabricui/command-engine";
+import { useT } from "@/client/i18n";
 import "./command.css";
 
 const useIsoLayoutEffect = typeof window !== "undefined" ? React.useLayoutEffect : React.useEffect;
@@ -56,10 +57,13 @@ export function CommandMenu({
   onRun,
   open,
   onOpenChange,
-  triggerLabel = "Search…",
-  placeholder = "Type a command or search…",
+  triggerLabel,
+  placeholder,
   className,
 }: CommandMenuProps) {
+  const t = useT();
+  const resolvedTriggerLabel = triggerLabel ?? t("app.commandTrigger");
+  const resolvedPlaceholder = placeholder ?? t("command.placeholder");
   const root = React.useRef<HTMLDivElement>(null);
   const trigger = React.useRef<HTMLButtonElement>(null);
   const backdrop = React.useRef<HTMLDivElement>(null);
@@ -109,25 +113,25 @@ export function CommandMenu({
     <>
       <button ref={trigger} className={cls("cmd-trigger")} type="button" aria-haspopup="dialog">
         <svg className="icon icon--sm" viewBox="0 0 24 24" aria-hidden="true">{SEARCH.map(d => <path key={d} d={d} />)}</svg>
-        <span className="cmd-trigger__label">{triggerLabel}</span>
+        <span className="cmd-trigger__label">{resolvedTriggerLabel}</span>
         <span className="keys" aria-hidden="true"><kbd>⌘</kbd><kbd>K</kbd></span>
       </button>
       <div ref={backdrop} className={cls("cmd-backdrop")} data-state="closed" />
-      <div ref={root} className={cls("cmd")} aria-label="Command menu">
+      <div ref={root} className={cls("cmd")} aria-label={t("command.label")}>
         <div className="cloth cmd__cloth" aria-hidden="true"><canvas /></div>
         <div className="cmd__body">
           <div className="cmd__inner" inert>
             <div className="cmd__search">
               <svg className="icon" viewBox="0 0 24 24" aria-hidden="true">{SEARCH.map(d => <path key={d} d={d} />)}</svg>
               <input className="cmd__input" type="text" role="combobox" aria-expanded="true" aria-controls={listId} aria-autocomplete="list"
-                placeholder={placeholder} autoComplete="off" spellCheck="false" />
+                placeholder={resolvedPlaceholder} autoComplete="off" spellCheck="false" />
               <kbd aria-hidden="true">esc</kbd>
             </div>
-            <div className="cmd__list" id={listId} role="listbox" aria-label="Commands"><div className="cmd__content" /></div>
+            <div className="cmd__list" id={listId} role="listbox" aria-label={t("fabric.command.listLabel")}><div className="cmd__content" /></div>
             <div className="cmd__foot" aria-hidden="true">
-              <span><span className="keys"><kbd>↑</kbd><kbd>↓</kbd></span>Navigate</span>
-              <span><kbd>↵</kbd>Open</span>
-              <span><kbd>esc</kbd>Close</span>
+              <span><span className="keys"><kbd>↑</kbd><kbd>↓</kbd></span>{t("command.footer.navigate")}</span>
+              <span><kbd>↵</kbd>{t("command.footer.open")}</span>
+              <span><kbd>esc</kbd>{t("command.footer.close")}</span>
             </div>
           </div>
         </div>

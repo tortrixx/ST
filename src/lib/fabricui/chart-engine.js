@@ -1,4 +1,7 @@
 import { Dither } from "./dither";
+import { getLocale, t as tr } from "@/client/i18n/core";
+
+const intlTag = () => (getLocale() === "zh" ? "zh-CN" : "en-US");
 
 /*
  * chart-engine.js — line / area and bar charts (see chart.css).
@@ -144,8 +147,8 @@ export const ChartKit = {
     }
   },
 
-  fmtDay: d => d instanceof Date ? d.toLocaleDateString("en-US", { month: "short", day: "numeric" }) : String(d),
-  fmtMonth: d => d instanceof Date ? d.toLocaleDateString("en-US", { month: "short" }) : String(d),
+  fmtDay: d => d instanceof Date ? d.toLocaleDateString(intlTag(), { month: getLocale() === "zh" ? "numeric" : "short", day: "numeric" }) : String(d),
+  fmtMonth: d => d instanceof Date ? d.toLocaleDateString(intlTag(), { month: "short" }) : String(d),
 };
 
 export class LineChart {
@@ -160,7 +163,7 @@ export class LineChart {
     this.opts = { readout: "tooltip", ticks: "days", glow: false, ...opts };
     this.format = opts.format || (v => String(v));
     this.axisFmt = opts.axis || this.format;
-    this.title = opts.title || "Chart";
+    this.title = opts.title || tr("fabric.chart.defaultTitle");
     this.callouts = this.opts.readout === "callouts";
     // callouts ride above the point, so they need headroom, not a gutter
     this.P = { l: 64, r: 14, t: this.callouts ? 78 : 14, b: 44 };
@@ -209,7 +212,7 @@ export class LineChart {
     this.t0 = performance.now();
     this.shown = this.animating ? this.from.map(v => v.slice()) : series.map(s => s.values.slice());
     this.el.setAttribute("aria-label", this.title);
-    ChartKit.table(this.el, this.title, ["Date", ...series.map(s => s.name)],
+    ChartKit.table(this.el, this.title, [tr("fabric.chart.date"), ...series.map(s => s.name)],
       labels.map((l, i) => [ChartKit.fmtDay(l), ...series.map(s => this.format(s.values[i]))]));
     if (this.w) { this.#build(); this.#tick(); }
   }
@@ -480,7 +483,7 @@ export class LineChart {
       return;
     }
     const day = new Date(this.labels[i]);   // (a string label that isn't a date reads as itself)
-    const head = this.opts.ticks === "months" ? (isNaN(+day) ? String(this.labels[i]) : day.toLocaleDateString("en-US", { month: "long", day: "numeric" })) : ChartKit.fmtDay(this.labels[i]);
+    const head = this.opts.ticks === "months" ? (isNaN(+day) ? String(this.labels[i]) : day.toLocaleDateString(intlTag(), { month: "long", day: "numeric" })) : ChartKit.fmtDay(this.labels[i]);
     ChartKit.fillTip(this.read, head, this.series.map(s => ({ name: s.name, color: s.color, value: this.format(Math.round(s.values[i])) })));
     const tw = this.read.offsetWidth, th = this.read.offsetHeight;
     let left = x + 18 + tw <= this.w ? x + 18 : x - 18 - tw;
@@ -496,7 +499,7 @@ export class BarChart {
    * @param {{ labels: string[], values: number[], color?: string, name?: string, format?: (v: number) => string,
    *   axis?: (v: number) => string, title?: string }} opts
    */
-  constructor(el, { labels, values, color = "#338ced", name = "Value", format = v => String(v), axis, title = "Chart" }) {
+  constructor(el, { labels, values, color = "#338ced", name = tr("fabric.chart.value"), format = v => String(v), axis, title = tr("fabric.chart.defaultTitle") }) {
     this.el = el;
     this.labels = labels;
     this.values = values;
@@ -522,7 +525,7 @@ export class BarChart {
     this.scale = ChartKit.ticks(Math.max(...values) * 1.05, 2);   // few pills: the bars are short
     this.grow = ChartKit.reduce ? 2 : 0;
     this.hoverIdx = -1;
-    ChartKit.table(el, title, ["Day", name], labels.map((l, i) => [l, format(values[i])]));
+    ChartKit.table(el, title, [tr("fabric.chart.day"), name], labels.map((l, i) => [l, format(values[i])]));
     new ResizeObserver(() => this.#resize()).observe(el);
     this.#events();
     // bars grow from the baseline, one after another, when the chart first shows

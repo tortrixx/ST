@@ -1,6 +1,6 @@
 import type { Context, MiddlewareHandler } from 'hono';
 import type { AppEnv } from '../env';
-import { getRawSettingsMap, tryBootstrapAdmin } from '../db/repositories';
+import { getRawSettingsMap, isSetupComplete, tryBootstrapAdmin } from '../db/repositories';
 import {
   SESSION_COOKIE_NAME,
   generateRandomHex,
@@ -15,13 +15,29 @@ export async function ensureBootstrapFromEnv(
 ): Promise<void> {
   const bootstrapPassword = env.BOOTSTRAP_ADMIN_PASSWORD?.trim();
   if (!bootstrapPassword) return;
+  const usernameRaw = env.BOOTSTRAP_ADMIN_USERNAME?.trim() || 'admin';
 
-  const map = await getRawSettingsMap(env.DB);
-  if (map.get('setup_completed') === 'true' || map.has('admin_password_hash')) {
+  // Env bootstrap credentials must satisfy the same policy as the setup form (8–256 password,
+  // 1–64 username). Misconfiguration is skipped (never logged with secret material), so the normal
+  // setup page stays available instead of silently creating a weak admin.
+  if (bootstrapPassword.length < 8 || bootstrapPassword.length > 256) {
+    console.error('Bootstrap skipped: BOOTSTRAP_ADMIN_PASSWORD must be 8–256 characters');
+    return;
+  }
+  if (usernameRaw.length > 64) {
+    console.error('Bootstrap skipped: BOOTSTRAP_ADMIN_USERNAME must be at most 64 characters');
     return;
   }
 
-  const username = env.BOOTSTRAP_ADMIN_USERNAME?.trim() || 'admin';
+  const map = await getRawSettingsMap(env.DB);
+  // A `setup_completed` marker without an admin password hash is an incomplete/broken setup and
+  // must still be bootstrappable. If a password hash already exists (even if the marker is missing),
+  // the atomic batch below repairs the missing keys without overwriting the existing credentials.
+  if (isSetupComplete(map)) {
+    return;
+  }
+
+  const username = usernameRaw;
   const passwordHash = await hashPassword(bootstrapPassword);
   const jwtSecret = generateRandomHex(32);
 
@@ -38,10 +54,9 @@ export async function getAuthenticatedUsername(c: Context<AppEnv>): Promise<stri
   if (!token) return null;
 
   const map = await getRawSettingsMap(c.env.DB);
-  const setupCompleted = map.get('setup_completed') === 'true';
   const jwtSecret = map.get('jwt_secret');
   const adminUsername = map.get('admin_username');
-  if (!setupCompleted || !jwtSecret || !adminUsername) {
+  if (!isSetupComplete(map) || !jwtSecret || !adminUsername) {
     return null;
   }
 

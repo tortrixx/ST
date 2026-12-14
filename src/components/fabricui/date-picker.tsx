@@ -1,6 +1,7 @@
 "use client";
 
 import { Calendar, type CalendarPreset } from "./calendar";
+import { useT } from "@/client/i18n";
 
 export type DatePickerProps = {
   /** The date (controlled); null for none yet. */
@@ -20,17 +21,27 @@ export type DatePickerProps = {
   className?: string;
 };
 
-const PRESETS: CalendarPreset[] = [
-  { label: "Today", days: 0 },
-  { label: "Tomorrow", days: 1 },
-  { label: "Next week", days: 7 },
-];
+const PRESET_DAYS = [0, 1, 7] as const;
 
 /**
  * Date picker. One date, with quick presets (Today, Tomorrow, Next week):
  * the Calendar in single mode. It drops open like fabric; a click picks the
  * date and it closes.
  */
-export function DatePicker({ presets = PRESETS, placeholder = "Pick a date", ...props }: DatePickerProps) {
-  return <Calendar mode="single" presets={presets} placeholder={placeholder} {...props} />;
+export function DatePicker({ presets, placeholder, ...props }: DatePickerProps) {
+  const t = useT();
+  const resolvedPresets: CalendarPreset[] =
+    presets ?? [
+      { label: t("fabric.calendar.today"), days: PRESET_DAYS[0] },
+      { label: t("fabric.calendar.tomorrow"), days: PRESET_DAYS[1] },
+      { label: t("fabric.calendar.nextWeek"), days: PRESET_DAYS[2] },
+    ];
+  return (
+    <Calendar
+      mode="single"
+      presets={resolvedPresets}
+      placeholder={placeholder ?? t("fabric.calendar.placeholder")}
+      {...props}
+    />
+  );
 }

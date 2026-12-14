@@ -161,6 +161,17 @@ export class ApiError extends Error {
   }
 }
 
+let lastUnauthorizedEmit = 0;
+
+/** Broadcast session expiry once per burst so the shell can switch to the login screen. */
+function notifyUnauthorized(): void {
+  if (typeof window === 'undefined') return;
+  const now = Date.now();
+  if (now - lastUnauthorizedEmit < 2000) return;
+  lastUnauthorizedEmit = now;
+  window.dispatchEvent(new CustomEvent('st:unauthorized'));
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
   if (init?.body !== undefined && !headers.has('Content-Type')) {
@@ -189,6 +200,12 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       (json && typeof json.message === 'string' && json.message) ||
       `Request failed (${res.status})`;
     const code = json && typeof json.code === 'string' ? json.code : undefined;
+    // Only a real session failure (UNAUTHORIZED) should drop the shell to the login screen.
+    // 401s such as INVALID_PASSWORD (wrong current password on the settings page) or
+    // INVALID_CREDENTIALS (login form) must stay in place and show their own error.
+    if (res.status === 401 && code === 'UNAUTHORIZED' && !path.startsWith('/api/auth/')) {
+      notifyUnauthorized();
+    }
     throw new ApiError(res.status, errMsg, code);
   }
 

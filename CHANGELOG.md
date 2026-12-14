@@ -1,0 +1,143 @@
+# Changelog
+
+本文件记录 SubsTracker 的重要变更。格式遵循 [Keep a Changelog 1.1.0](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)；在标准分类外增加 Docs / CI / Tests 等小节，并用“第二轮独立审计”小节归组审计修复。
+
+- 版本号以 `package.json` 与 Git tag 为准；`4.0.0` 是相对上游 [`wangwangit/SubsTracker`](https://github.com/wangwangit/SubsTracker) v3 的**不兼容重写**，数据与 API 均不向后兼容。
+- 每个已发布版本按 `Added` / `Changed` / `Fixed` / `Security` / `Docs` / `CI` / `Removed`（以及 `Tests`）分类（无变更的类别可省略）；`[Unreleased]` 始终保留给下一个发布前的修复。
+- 本文件的 4.0.0 条目由 PR [#1](https://github.com/tortrixx/ST/pull/1) 引入，包含内部审计、pre-PR 复核、两轮独立审计（按 P0/P1/P2 定级，无 P0）与安全加固（CSP/响应头、请求上限与初始化限流、CI 依赖审计与 Actions SHA 固定等）的全部修复。
+
+## [Unreleased]
+
+> 暂无未发布变更。下一次发布前的修复按 Added / Changed / Fixed / Security / Docs / CI / Tests / Removed 记录在此；4.0.0 的审计修复已并入下方发布条目。
+
+## [4.0.0] - 2026-12-14
+
+首个 v4 版本：基于上游 `wangwangit/SubsTracker` v3 的定位与思路独立重写，保留"订阅追踪 + 多渠道到期提醒"，替换为 React SPA + Hono Worker + Cloudflare D1 的单 Worker 架构。
+
+### Added
+
+- **全新架构**：React 19 + Vite 6 + TypeScript 前端；Hono 4 on Cloudflare Workers（静态资源 + `/api/*` + 每小时 Cron `0 * * * *`）；Cloudflare D1 8 张表（`app_settings`、`subscriptions`、`payment_records`、`notification_channels`、`reminder_dedupe`、`delivery_logs`、`scheduler_runs`、`exchange_rates_cache`）。
+- **订阅与续订**：3 种状态 × 3 种续订策略（手动续订 / 自动顺延 / 按实付日重置）；每周、每月、每季、每年与自定义 1–1000 天/月/年；付款流水与“首次/手动/自动”来源；行内一键续订。
+- **日历与农历**：公历日期（`YYYY-MM-DD`）与时区语义分离；月末锚定（`endOfMonth`）；内置 1900–2100 农历（含闰月、大小月钳制）；日期范围校验 1900–2100。
+- **双轨提醒**：到期前偏移提醒（0–365 天、最多 10 个、默认 `[7,3,1,0]`，摘要窗口 `localHour >= digestHour`）；逾期重复提醒（1–168 小时，按小时桶，`overdueRepeatHours` 默认关闭，需在订阅中显式开启）；逐订阅错误隔离；提醒去重键仅在至少一个渠道成功时写入。
+- **11 个通知渠道**：Telegram、Bark、NotifyX、Webhook、企业微信、Resend、Gotify、ServerChan、PushPlus、ntfy、WPush；渠道测试、密钥只写/掩码、`redactSecrets` 响应脱敏、Webhook 模板。
+- **分析与统计**：MRR / ARR、本月/本年实付、未来 7/30 天现金流、分类 MRR/ARR；11 种币种，汇率 24h 缓存并标注 `live` / `cache` / `fallback`。
+- **界面与交互**：FabricKit 黑白双主题；订阅与渠道配置改为居中弹窗（手机端全屏）；图标 + 文字顶栏导航；`⌘K` 命令菜单；快捷键 `G` + `O/A/L/S`、`N`、`⌘/Ctrl+Enter`；活动日志与调度运行记录；错误边界与 Toast。
+- **完整 EN / 中文 i18n**：按领域拆分的类型化消息字典（`src/client/i18n/messages/`），`zh` 必须覆盖 `en`；语言跟随浏览器并持久化；日期、金额、分类、图表、日期选择器、渠道名与 `<html lang>` 同步切换。
+- **移动端**：≤920px 底部导航；≤720px 表格堆叠为卡片、弹窗全屏、KPI 两列、图表单列。
+- **备份与恢复**：`version: 4` JSON 备份（合并 / 替换）；默认不含渠道密钥，可选包含；恢复前整批校验；空备份替换需显式 `allowEmpty: true`。
+- **第三方通知 API**：`POST /api/notify` + Bearer 令牌（明文只显示一次，D1 只存 SHA-256），可指定 `channelIds`。
+- **文档与素材**：README、`docs/{guide,development,architecture,api,deployment,contributing}.md`、`CHANGELOG.md`、`ROADMAP.md`、`docs/lessons-learned.md`、6 张界面截图（`docs/assets/`）、`LICENSE`（MIT + 上游署名）、`.dev.vars.example`、PR/Issue 模板。
+- **测试与工程化**：Vitest 13 个文件 / 116 个用例（领域、Worker + 内存 D1、验收与安全回归）；Playwright 8 个真实浏览器 E2E（A–H）；`npm run typecheck` 覆盖前端、Worker 与 E2E；`npm run audit:prod` 生产依赖审计（当前 0 漏洞）纳入 CI。
+
+### Changed
+
+- 以 **D1 关系表** 取代 v3 的 Cloudflare KV 拼接表；接口统一迁移到 `/api/*`，前端由服务端 HTML 模板改为 SPA。
+- 计费与统计口径明确化：账单日为公历日历日期；实付按设置时区归属年月；自动续订以唯一索引幂等；MRR/ARR 按周期归一化。
+- 提醒窗口语义明确：偏移提醒在 `localHour >= digestHour` 后的首次 Cron 发送，当天可补发并由去重键防重；逾期重复不受摘要时间限制。
+- 续订与自动推进改为乐观并发（CAS）语义；恢复自动顺延会重锚到未来周期且不补记暂停期间流水。
+- 登录/初始化/通知限流为 isolate 内滑动窗口（登录 60 次 / 5 分钟 / IP，初始化 20 次 / 5 分钟 / IP，`/api/notify` 120 次 / 分钟 / IP），定位为尽力而为的减速带。
+- README 与文档改为“简洁、可扫描、以代码为准”的结构，去掉大段设计文档式叙述。
+- E2E 与本地开发隔离：E2E 固定使用 `127.0.0.1:8788` 与 `.wrangler/e2e-<port>` 独立 D1，不再复用 5173/8787 或 `.wrangler/state`。
+
+### Fixed
+
+- **后端（审计与复核修复）**：
+  - 调度器逐订阅 try/catch 隔离：单条坏数据（如越界农历 `auto_advance`）只跳过该订阅，不再让整轮 Cron 失败。
+  - 续订/自动推进改为 CAS 条件更新，并与付款流水写入合并为单个 D1 batch（条件 `INSERT ... SELECT ... WHERE EXISTS`），失败时账单日不会“推进但没流水”；手动续订冲突返回 409 `CONFLICT`。
+  - 暂停/恢复自动顺延不再补记“幽灵”自动付款；重锚日期越界返回 400。
+  - 提醒重试与 DST 跳小时：摘要窗口内后续 Cron 可补发（`digestHour=23` 时当天仅一轮）；逾期小时桶与去重键按规则隔离。
+  - 续订 `paidAt` 记为实付日当地中午，正确计入历史年月；拒绝晚于今天的实付日；自动补记流水按周期起日归属。
+  - 交付日志与调度运行改为 `(created_at, id)` 复合游标分页，同一时间戳不再漏/重。
+  - 农历闰月按真实月序推进、按年保持月号；`1900–2100` 边界校验补齐；月末钳制与 2/29 处理修正。
+  - 恢复校验补齐：币种、金额有限非负、ISO 时间戳、付款引用、`allowEmpty` 严格布尔；非法 `settings` 直接拒绝而非静默回退；订阅备注上限统一为 2000（创建/编辑/恢复一致；付款备注仍 ≤500）。
+  - 初始化修复：`setup_completed` 与凭据写入原子化，可修复只有 `admin_password_hash` 的孤儿状态；并发 setup 仅一个成功；已初始化时先做状态检查并返回 409（不再白算 PBKDF2），setup 路径按 20 次 / 5 分钟 / IP 限流；请求体声明超过 10 MB 时在解析前返回 413 `PAYLOAD_TOO_LARGE`。
+  - 登出仅对已认证请求轮换 `jwt_secret`（吊销所有会话），未认证调用为空操作；畸形 Cookie 返回 401 而非 500。
+  - 写请求校验：`Origin` 同源 + JSON `Content-Type`；拒绝 `null`/数组/标量请求体；严格布尔与枚举校验；未知异常统一 500 通用文案。
+  - SSRF 重定向修复：跨源重定向不转发凭据/自定义头；仅 POST 的 301/302 改为 GET（PUT 保留方法与请求体）；DoH 部分失败改为 fail-closed、整体故障保持 fail-open。
+- **前端（UI 复核修复）**：
+  - 修复 `.fui` 包装层特异性覆盖组件样式的问题（`solid`/状态徽章不可见），改用 `:where()` 零特异性默认值。
+  - 日期选择器快捷项按天数作 key，切换语言后仍保留事件监听；`Escape`/焦点/方向键行为修正。
+  - 弹窗异步内容加载完成时不再抢占用户已聚焦的控件（修复 E2E 偶发失败）；关闭后焦点仍恢复到触发元素。
+  - 按住删除改为基于墙钟时间并保证定时器兜底，低帧率/无头浏览器下不再超时或需要更长按住。
+  - 401 集中登出仅对 `UNAUTHORIZED` 生效（当前密码错误保持登录并内联报错）；AuthGate 使用 `noValidate` 走本地化校验；内联错误在渲染时解析，切换语言即时重译。
+  - 命令面板在任意弹窗/确认框打开时不再叠加；空工作区的"清除筛选"等空态操作可用；分页 `aria-label` 跟随语言。
+  - 分析页在小屏（≤640px）限制分类柱数量，避免标签重叠；现金流 7/30 天范围与坐标轴标签修正。
+  - 新增错误码 `PAYLOAD_TOO_LARGE` 的中英文映射与常见校验模式（`message`/`title`/`channelIds` 上限）中文提示。
+  - 顶栏导航、居中弹窗、手机端底部导航/卡片列表与 `⌘K` 入口重做；补充 favicon、meta、错误边界、跳过导航链接。
+- **CI / 工具链**：
+  - 固定 CI runner 为 `ubuntu-24.04`（Playwright 1.57 在 `ubuntu-26.04` 上无对应 Chromium 构建）。
+  - E2E 启动脚本先探测端口再清库，防止并发运行互相覆盖 D1；按端口隔离持久化目录。
+  - `tsconfig.e2e.json` 将 `e2e/` 与 `playwright.config.ts` 纳入类型检查。
+  - 部署工作流在安装/构建前校验必需 Secrets 与 `D1_DATABASE_ID` 的 UUID 格式，拒绝覆盖已存在的非占位 `database_id`。
+
+### Security
+
+- 密码使用 PBKDF2-SHA256（100,000 次迭代、16 字节盐）；会话为 24h HS256 JWT Cookie（`HttpOnly; SameSite=Lax; Path=/`，HTTPS 下加 `Secure`，不信任 `X-Forwarded-Proto`）。
+- 单管理员原子初始化（单 D1 batch + `INSERT OR IGNORE`）；登出/改密轮换 `jwt_secret` 吊销全部会话；`BOOTSTRAP_ADMIN_PASSWORD` 仅在初始化完成前生效。
+- CSRF 防护（同源 `Origin` + JSON `Content-Type`）、不开放 CORS；请求体/枚举/布尔/范围严格校验；通用 500 不泄露 SQL/堆栈。
+- SSRF 防护：协议限制、内嵌凭据/本地主机名拦截、IPv4 混淆与保留段、IPv6 转换/隧道地址拦截、Cloudflare DoH A/AAAA 解析、手动逐跳重定向 ≤3 跳、10s 超时、响应体读取上限 16KB；保存/测试/恢复/发送全链路校验。
+- 密钥处理：渠道密钥只写、API 掩码返回、`clearSecrets` 显式清除；响应摘录与错误经 `redactSecrets`（显式密钥及其 URL 编码/JSON 转义变体、URL 查询参数、`headersJson` 值、常见 token 模式）脱敏并截断到 240 字符。
+- 第三方触发令牌明文只显示一次，D1 仅存 SHA-256 并使用常量时间比较；`/api/notify` 限制 `title` ≤200、`message` ≤4000、`channelIds` ≤32，避免出站放大。
+- 安全响应头：SPA/静态资源带 CSP（`default-src 'self'`、`script-src 'self'`、`style-src 'self' 'unsafe-inline'`、`img-src 'self' data:`、`font-src 'self' data:`、`connect-src 'self'`、`object-src 'none'`、`base-uri 'self'`、`form-action 'self'`、`frame-ancestors 'none'`）、`X-Frame-Options: DENY`、`Permissions-Policy`、`Cross-Origin-Resource-Policy: same-origin`、`X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer`，HTTPS 下加 `Strict-Transport-Security`；API 响应带 `X-Frame-Options`、`Permissions-Policy`、`Cache-Control: no-store` 与 `nosniff`/`no-referrer`。首屏主题脚本从 `index.html` 内联代码外置为 `public/theme-init.js`，使 `script-src 'self'` 无需放开内联脚本。
+- 输入边界：JSON 请求体上限 10 MB（按 UTF-8 字节流式检查：声明 `Content-Length` 超限在解析前 413，分块/多字节请求超限同样 413）；写接口严格布尔/枚举/范围校验；恢复前整批校验。
+- 限流：登录 60 次 / 5 分钟 / IP、初始化 20 次 / 5 分钟 / IP、`/api/notify` 120 次 / 分钟 / IP；均为 isolate 内内存计数（尽力而为的减速带，其余端点未限流）。
+- 安全边界与残余风险（单管理员、无 2FA/RBAC、限流按 isolate、DNS 重绑定窗口、渠道密钥明文存储、CSP 的 `style-src` 仍含 `'unsafe-inline'`、未使用 CSRF Token、开发工具链 dev-only 公告等）在 [README](README.md#安全与限制实话实说) 与 [docs/deployment.md](docs/deployment.md#安全加固与已知限制) 中如实说明，并附加固建议。
+
+### 第二轮独立审计（按 P0/P1/P2 定级，无 P0）
+
+> 两个只读 subagent 分头审查后端/基础设施与前端/UX；结论为无 P0、2 个 P1 与一批 P2，均已修复并补回归测试。
+
+**Security**
+
+- **Stored HTML injection 修复（P1）**：Overview 表格的 `data-id` 与空状态标题/副标题统一 HTML 转义；恢复备份时订阅/付款 ID 限定为字母、数字与 `_ . : -`（≤128），拒绝重复渠道 ID。即使旧数据或异常 API 返回含 `"><img ...>` 的 ID，也不会注入 DOM；E2E 通过拦截 API 注入恶意 ID 验证。
+- **并发一致性（P1）**：`PATCH /api/subscriptions/:id` 以 `updated_at` 做 CAS，并发修改返回 409 `CONFLICT` 且不覆盖他人写入；续订/自动顺延在“同毫秒、同目标日期”重复提交时，失败方按本次唯一付款 ID 补偿删除可能误插入的流水，避免重复付款（新增确定性回归测试）。
+- **恢复错误分类**：恢复校验失败（`BackupValidationError`/SSRF）仍返回 400；写入阶段 D1/内部异常改为记录 Worker 日志并返回通用 500 `INTERNAL_ERROR`，不再把 SQL/约束细节作为 400 回显。
+- **Bootstrap 策略**：`BOOTSTRAP_ADMIN_PASSWORD` 必须 8–256 位、`BOOTSTRAP_ADMIN_USERNAME` ≤64，否则忽略并告警（不打印密钥），保留正常 setup 表单，避免弱口令绕过最低密码策略。
+- **请求体字节预算**：`readJsonObject` 改为按 UTF-8 字节流式读取并在超过 10 MB 时中止、返回 413 `PAYLOAD_TOO_LARGE`（覆盖无 `Content-Length` 的分块请求与多字节字符；此前 18.9 MB 中文分块体可绕过 UTF-16 长度检查）。
+- **脱敏增强**：Webhook URL 路径 token 段（如 `/hooks/<token>`、`/services/T…/B…/…`）与 `headersJson` 中 `Authorization: Bearer …` 的裸 token 纳入 `collectConfigSecrets`/`redactSecrets`，上游只回显裸 token/路径片段时也会被替换为 `[REDACTED]`（新增回归测试）。
+- **出站与查询边界**：汇率请求改为 `redirect: "manual"`、5s 超时、响应 ≤256 KB、仅接受 3 字母币种代码；搜索 `q` 按 UTF-8 截断到 48 字节以适配 D1 `LIKE` 50 字节上限（避免生产 D1 500）；日志 `limit` 必须为 1–100 整数、`before` 游标 ≤512 字符。
+- **稳定性/健壮性**：登录/初始化/通知限流与 setup 早返回 409 保持不变；D1 Free 查询预算（50 次/调用）与首次初始化先到先得风险在文档中明确说明，并列入 ROADMAP 的批量化/引导加固项。
+
+**Fixed（前端与文档）**
+
+- **前端（审计修复）**：
+  - 备注上限统一为 2000 字符（创建/编辑/恢复一致），恢复的旧备份不再出现“能恢复但无法保存”的死角。
+  - 开关控件补充可访问名称（月末固定、渠道启用、渠道布尔字段）；自定义备份替换确认框打开时背景节点设为 `inert`。
+  - 中文界面渠道/测试通知失败改为本地化提示（配置无效、SSRF 拦截、超时、上游 HTTP 状态、网络错误），不再直接显示英文适配器文案或上游摘录；英文保留技术细节便于排查。
+  - `Ctrl/⌘+Enter` 改为弹窗级提交：焦点在关闭按钮、取消/保存按钮或任意字段都能保存（订阅与渠道配置共享同一 Modal 逻辑；E2E 覆盖订阅弹窗从取消按钮提交的路径）。
+  - 初始加载无法连接 Worker 时显示“无法连接服务 + 重试”页面并保留会话，不再误跳登录页；恢复连接后可直接重试。
+  - 对比度修复：提高深/浅主题次要文字 token（深色 dim ≥4.7:1（含 raised-hi）、mid ≥6.1:1；浅色 dim ≥4.7:1、mid ≥5.8:1），修复浅色 12px 元信息 2.46:1 的 AA 不达标问题。
+  - 关闭状态的 tooltip 淡出后 `display:none` 并清除旧坐标，同时监听 resize/scroll 主动隐藏，修复悬停后缩放窗口时旧坐标把页面撑宽（390px 下可出现横向滚动）的问题；E2E 断言 tooltip 先打开再关闭后缩放无横向溢出；导航快捷键提示改为语言中立的 `G → O/A/L/S`，非 macOS 显示 `Ctrl` 而非 `⌘`。
+  - 订阅/渠道弹窗的暗色提示、错误态、焦点与滚动锁保持；补齐 E2E 对上述修复的断言。
+- **文档**：README 重写并新增 CHANGELOG/ROADMAP/lessons-learned；同步更新 API/架构/部署/开发/指南/贡献文档中的上限、错误码、脱敏、限额、D1 查询预算与审计结果。
+
+**Tests（新增回归覆盖）**
+
+- 新增回归覆盖（文件/用例总数见上方 Added）：ID/重复渠道恢复拒绝、恢复内部错误 500、bootstrap 策略、长搜索/日志分页/分块与 CJK 请求体 413、同毫秒续订与自动顺延补偿、PATCH CAS、URL 路径/请求头裸 token 脱敏、2000 字符备注编辑；Playwright 8 个 E2E 新增断言：安全响应头、离线重试、`Ctrl+Enter` 从底部按钮提交、开关可访问名称、恶意 ID 转义、中文渠道错误本地化、tooltip 缩放后无横向溢出、`G → O` 提示。
+
+### Docs
+
+- 重写 [README.md](README.md)：定位、截图、功能表、本地/Cloudflare 快速开始、脚本、语言与快捷键、架构图与仓库地图、安全限制、文档索引、v3 升级、致谢与许可。
+- 以 6 篇聚焦文档替换旧版设计稿：[使用指南](docs/guide.md)、[本地开发](docs/development.md)、[架构](docs/architecture.md)、[API 参考](docs/api.md)、[部署与运维](docs/deployment.md)、[贡献指南](docs/contributing.md)。
+- 新增 [CHANGELOG.md](CHANGELOG.md)、[ROADMAP.md](ROADMAP.md)、[docs/lessons-learned.md](docs/lessons-learned.md)，并接入 README 与贡献指南的文档索引。
+- 新增 `docs/assets/` 6 张界面截图、`CONTRIBUTING.md`、`LICENSE`（MIT + 上游署名）、`.dev.vars.example` 与 `.github/` PR/Issue 模板；文档中的测试数量、提醒/恢复/DoH 语义与 CI 配置随行为变更同步更新。
+
+### CI
+
+- `.github/workflows/ci.yml`：`pull_request` 与 push 到 `main`/`feat/**` 触发；`permissions: contents: read`；同分支并发取消；全部 GitHub Actions（`checkout`、`setup-node`、`cache`、`upload-artifact`）固定到 commit SHA；`quality` job 跑 `npm run audit:prod`（生产依赖 0 漏洞）、typecheck、单测、构建并上传 `dist/`；`e2e` job 缓存 Playwright、安装 Chromium、构建并跑 8 个浏览器用例（含 CSP/XFO 等安全头断言，本地 HTTP 下断言不发送 HSTS），失败时上传 HTML 报告与 trace/video/screenshot（保留 14 天）。
+- `.github/workflows/deploy.yml`：仅手动 `workflow_dispatch`（不在 push/PR 触发），`environment: production`，校验 Secrets、注入 `D1_DATABASE_ID`、可选远端迁移、`wrangler deploy`；`checkout`/`setup-node` 与 `cloudflare/wrangler-action` 均固定到 commit SHA。
+- 新增 `.nvmrc`（Node 22）、`engines.node >= 20`、E2E 相关 npm scripts，并忽略 Playwright 产物与本地密钥文件。
+
+### Removed
+
+- 移除 v3 的 Cloudflare KV 数据模型与兼容导入工具（无自动迁移路径；可在 v4 中按 `version: 4` 备份格式重新导入）。
+- 移除 v3 的服务端 HTML 模板页面与旧版接口；v4 只提供 `/api/*` 与 SPA。
+- 移除旧版右侧抽屉式订阅/渠道面板（替换为居中弹窗）与旧版密集设计文档 `docs/01–06`。
+- 不再引入运行时外部 UI 依赖/CDN；表格、日历、图表、命令菜单等由本地 FabricUI 组件与原生 JS 引擎提供。
+
+## 参考
+
+- [PR #1：v4 重构、前端体验、i18n、后端安全与 CI/E2E](https://github.com/tortrixx/ST/pull/1)
+- [上游项目 `wangwangit/SubsTracker`（v3，MIT）](https://github.com/wangwangit/SubsTracker)
+- [README](README.md) · [ROADMAP](ROADMAP.md) · [经验教训](docs/lessons-learned.md) · [贡献指南](docs/contributing.md)

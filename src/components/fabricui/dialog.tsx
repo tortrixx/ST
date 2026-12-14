@@ -76,7 +76,7 @@ export function Dialog({ trigger, title, description, children, open, onOpenChan
     <>
       {trigger}
       <div ref={backdrop} className="fui fui-dialog dlg-backdrop" data-state="closed" />
-      <div ref={root} className={["fui fui-dialog dlg", className].filter(Boolean).join(" ")} role="dialog" aria-modal="true" aria-labelledby={`${id}-title`} aria-describedby={description ? `${id}-desc` : undefined}>
+      <div ref={root} className={["fui fui-dialog dlg", className].filter(Boolean).join(" ")} aria-labelledby={`${id}-title`} aria-describedby={description ? `${id}-desc` : undefined}>
         <div className="cloth dlg__cloth" aria-hidden="true"><canvas /></div>
         <div className="dlg__body">
           <div className="dlg__inner" inert>

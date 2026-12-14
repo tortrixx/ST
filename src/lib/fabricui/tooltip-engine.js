@@ -1,3 +1,4 @@
+import { t } from "@/client/i18n/core";
 /*
  * tooltip-engine.js — the shared Tooltip (styles in tooltip.css). From tooltip.js.
  *
@@ -35,6 +36,7 @@ export class Tooltips {
     /** @type {HTMLElement | null} */
     this.pending = null;
     this.lastHide = -Infinity;
+    this.hideT = 0;
     this.ac = new AbortController();
     this.bound = new WeakSet();
     for (const el of scope.querySelectorAll("[data-tip]")) this.#bind(/** @type {HTMLElement} */ (el));
@@ -42,6 +44,10 @@ export class Tooltips {
     this.mo = new MutationObserver(() => { for (const el of scope.querySelectorAll("[data-tip]")) this.#bind(/** @type {HTMLElement} */ (el)); });
     this.mo.observe(scope, { childList: true, subtree: true });
     document.addEventListener("keydown", e => { if (e.key === "Escape") this.hide(); }, { signal: this.ac.signal });
+    // A tooltip placed for an old viewport must not linger after resize/scroll; hide and remove it
+    // from layout so a stale absolute position cannot widen the page.
+    window.addEventListener("resize", () => this.hide(true), { signal: this.ac.signal });
+    window.addEventListener("scroll", () => this.hide(true), { capture: true, passive: true, signal: this.ac.signal });
   }
 
   /** Warm: a tooltip is up, or was a moment ago. Neighbours then show at once. */
@@ -75,7 +81,10 @@ export class Tooltips {
    */
   show(el, content) {
     clearTimeout(this.openT);
+    clearTimeout(this.hideT);
     this.pending = null;
+    // Closed tooltips are display:none; restore layout before measuring/placing.
+    this.tip.style.display = "flex";
     const instant = this.warm;           // already up (or just was): no animation
     this.current = el;
     const keys = el.dataset.keys ? `<span class="keys">${el.dataset.keys.split(" ").map(k => `<kbd>${esc(k)}</kbd>`).join("")}</span>` : "";
@@ -104,6 +113,14 @@ export class Tooltips {
     this.tip.toggleAttribute("data-instant", now);
     this.tip.dataset.state = "closed";
     this.lastHide = now ? -Infinity : performance.now(); // a click also ends the warm spell
+    // After the fade, take the closed tooltip out of layout and drop its stale coordinates.
+    clearTimeout(this.hideT);
+    this.hideT = setTimeout(() => {
+      if (this.current) return;
+      this.tip.style.display = "none";
+      this.tip.style.left = "";
+      this.tip.style.top = "";
+    }, now ? 0 : 120);
   }
 
   /* Centred on the trigger, on its side (flipped if it won't fit), kept
@@ -129,7 +146,7 @@ export class Tooltips {
     clearTimeout(this.openT);
     // say it in place, without re-animating
     if (this.tip.dataset.state !== "open") this.lastHide = performance.now();
-    this.show(el, `${CHECK}<span>Copied</span>`);
+    this.show(el, `${CHECK}<span>${t("fabric.tooltip.copied")}</span>`);
     clearTimeout(this.copyT);
     this.copyT = setTimeout(() => {
       if (this.current === el) this.show(el);
@@ -139,6 +156,7 @@ export class Tooltips {
   destroy() {
     clearTimeout(this.openT);
     clearTimeout(this.copyT);
+    clearTimeout(this.hideT);
     this.mo.disconnect();
     this.ac.abort();
   }

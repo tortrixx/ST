@@ -12,14 +12,24 @@ import {
   verifyPassword,
 } from '../auth/crypto';
 import { ensureBootstrapFromEnv, getAuthenticatedUsername } from '../auth/middleware';
-import { DEFAULT_CURRENCY, DEFAULT_TIMEZONE, completeAtomicSetup, getRawSettingsMap } from '../db/repositories';
+import {
+  DEFAULT_CURRENCY,
+  DEFAULT_TIMEZONE,
+  completeAtomicSetup,
+  getRawSettingsMap,
+  isSetupComplete,
+  upsertSettings,
+} from '../db/repositories';
+import { getClientIp, jsonBodyError, readJsonObject } from '../http';
+import { LOGIN_RATE_LIMIT, SETUP_RATE_LIMIT, checkRateLimit } from '../rate-limit';
 
 export const authRoutes = new Hono<AppEnv>();
 
 authRoutes.get('/session', async (c) => {
   await ensureBootstrapFromEnv(c.env);
   const map = await getRawSettingsMap(c.env.DB);
-  const setupRequired = map.get('setup_completed') !== 'true';
+  // `setup_completed` without an admin password hash counts as incomplete so it can be repaired.
+  const setupRequired = !isSetupComplete(map);
   if (setupRequired) {
     return c.json({ authenticated: false, setupRequired: true });
   }
@@ -32,26 +42,37 @@ authRoutes.get('/session', async (c) => {
 
 authRoutes.post('/setup', async (c) => {
   await ensureBootstrapFromEnv(c.env);
-  let body: {
-    username?: string;
-    password?: string;
-    timezone?: string;
-    digestHour?: number | null;
-    defaultCurrency?: string;
-  };
-  try {
-    body = await c.req.json();
-  } catch {
-    return c.json({ error: 'Invalid JSON request body', code: 'BAD_REQUEST' }, 400);
+  // Cheap state check first: never spend PBKDF2 work on an already-initialized workspace.
+  const preSetupMap = await getRawSettingsMap(c.env.DB);
+  if (isSetupComplete(preSetupMap)) {
+    return c.json({ error: 'Setup has already been completed', code: 'ALREADY_SETUP' }, 409);
   }
+  // Best-effort throttle for the pre-setup PBKDF2/DB path (20 attempts / 5 min / IP).
+  const setupLimit = checkRateLimit(`setup:${getClientIp(c)}`, SETUP_RATE_LIMIT);
+  if (!setupLimit.allowed) {
+    c.header('Retry-After', String(setupLimit.retryAfterSeconds));
+    return c.json(
+      { error: 'Too many setup attempts. Please try again later.', code: 'RATE_LIMITED' },
+      429,
+    );
+  }
+  const parsed = await readJsonObject(c);
+  if (!parsed.ok) return jsonBodyError(c, parsed);
+  const body = parsed.body as {
+    username?: unknown;
+    password?: unknown;
+    timezone?: unknown;
+    digestHour?: unknown;
+    defaultCurrency?: unknown;
+  };
 
   const username = typeof body.username === 'string' ? body.username.trim() : '';
   const password = typeof body.password === 'string' ? body.password : '';
   if (!username || username.length > 64) {
     return c.json({ error: 'Username is required (max 64 chars)', code: 'VALIDATION_ERROR' }, 400);
   }
-  if (password.length < 6 || password.length > 256) {
-    return c.json({ error: 'Password must be between 6 and 256 characters', code: 'VALIDATION_ERROR' }, 400);
+  if (password.length < 8 || password.length > 256) {
+    return c.json({ error: 'Password must be between 8 and 256 characters', code: 'VALIDATION_ERROR' }, 400);
   }
 
   const timezone = typeof body.timezone === 'string' && body.timezone.trim() ? body.timezone.trim() : DEFAULT_TIMEZONE;
@@ -99,22 +120,33 @@ authRoutes.post('/setup', async (c) => {
     return c.json({ error: 'Setup has already been completed', code: 'ALREADY_SETUP' }, 409);
   }
 
-  const token = await signJwt(username, jwtSecret);
+  // Read back the stored credentials: when repairing a partial state that already had an
+  // admin_username/jwt_secret, INSERT OR IGNORE keeps the pre-existing values, so the session must
+  // be signed with the stored ones to be valid immediately.
+  const postSetupMap = await getRawSettingsMap(c.env.DB);
+  const storedUsername = postSetupMap.get('admin_username') || username;
+  const storedJwtSecret = postSetupMap.get('jwt_secret') || jwtSecret;
+  const token = await signJwt(storedUsername, storedJwtSecret);
   c.header('Set-Cookie', buildSessionCookie(token, isRequestHttps(c.req.raw)));
-  return c.json({ ok: true, username }, 201);
+  return c.json({ ok: true, username: storedUsername }, 201);
 });
 
 authRoutes.post('/login', async (c) => {
-  await ensureBootstrapFromEnv(c.env);
-  let body: { username?: string; password?: string };
-  try {
-    body = await c.req.json();
-  } catch {
-    return c.json({ error: 'Invalid JSON request body', code: 'BAD_REQUEST' }, 400);
+  const rateLimit = checkRateLimit(`login:${getClientIp(c)}`, LOGIN_RATE_LIMIT);
+  if (!rateLimit.allowed) {
+    c.header('Retry-After', String(rateLimit.retryAfterSeconds));
+    return c.json(
+      { error: 'Too many login attempts. Please try again later.', code: 'RATE_LIMITED' },
+      429,
+    );
   }
+  await ensureBootstrapFromEnv(c.env);
+  const parsed = await readJsonObject(c);
+  if (!parsed.ok) return jsonBodyError(c, parsed);
+  const body = parsed.body as { username?: unknown; password?: unknown };
 
   const map = await getRawSettingsMap(c.env.DB);
-  if (map.get('setup_completed') !== 'true') {
+  if (!isSetupComplete(map)) {
     return c.json({ error: 'Initial setup required before login', code: 'SETUP_REQUIRED' }, 409);
   }
 
@@ -139,7 +171,13 @@ authRoutes.post('/login', async (c) => {
   return c.json({ ok: true, username: storedUsername });
 });
 
-authRoutes.post('/logout', (c) => {
+authRoutes.post('/logout', async (c) => {
+  // Revoke all existing sessions by rotating jwt_secret, but ONLY when the caller presented a valid
+  // session. Unauthenticated logout calls are safe no-ops (they must not revoke other sessions).
+  const username = await getAuthenticatedUsername(c);
+  if (username) {
+    await upsertSettings(c.env.DB, [['jwt_secret', generateRandomHex(32)]], new Date().toISOString());
+  }
   c.header('Set-Cookie', buildClearSessionCookie(isRequestHttps(c.req.raw)));
   return c.json({ ok: true });
 });

@@ -120,7 +120,9 @@ export async function hashPassword(password: string): Promise<string> {
 }
 
 export async function verifyPassword(password: string, storedHash: string): Promise<boolean> {
-  if (!password || !storedHash) return false;
+  if (!password || !storedHash || typeof password !== 'string' || typeof storedHash !== 'string') {
+    return false;
+  }
   const parts = storedHash.split('$');
   if (parts.length !== 4 || parts[0] !== 'pbkdf2_sha256') {
     return false;
@@ -219,7 +221,14 @@ export function parseCookieHeader(cookieHeader: string | undefined, name: string
     if (eqIndex <= 0) continue;
     const key = pair.slice(0, eqIndex).trim();
     if (key === name) {
-      return decodeURIComponent(pair.slice(eqIndex + 1).trim());
+      const rawValue = pair.slice(eqIndex + 1).trim();
+      try {
+        return decodeURIComponent(rawValue);
+      } catch {
+        // Malformed percent-encoding in a cookie must be treated as an invalid/absent session
+        // (401), never as an unhandled 500.
+        return null;
+      }
     }
   }
   return null;
@@ -255,10 +264,6 @@ export function buildClearSessionCookie(isHttps: boolean): string {
 
 export function isRequestHttps(req: Request): boolean {
   try {
-    const proto = req.headers.get('x-forwarded-proto');
-    if (proto) {
-      return proto.split(',')[0].trim().toLowerCase() === 'https';
-    }
     return new URL(req.url).protocol === 'https:';
   } catch {
     return false;

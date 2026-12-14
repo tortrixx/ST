@@ -1,12 +1,14 @@
 import * as React from 'react';
 import {
   api,
-  ApiError,
   type ChannelDto,
   type SettingsDto,
 } from '@/client/api/client';
 import { ChannelIcon } from '@/client/components/ChannelIcon';
 import { ChannelSheet } from '@/client/components/ChannelSheet';
+import { t as translate, useT, type MessageKey } from '@/client/i18n';
+import { formatChannelLabel } from '@/client/lib/channel-labels';
+import { describeChannelFailure, getErrorMessage } from '@/client/lib/errors';
 import { COMMON_TIMEZONES, CURRENCY_OPTIONS } from '@/client/lib/format';
 import { Badge } from '@/components/fabricui/badge';
 import { Button } from '@/components/fabricui/button';
@@ -23,15 +25,12 @@ export interface SettingsPageProps {
   onSettingsChanged: () => Promise<void>;
 }
 
-const DIGEST_HOUR_OPTIONS = [
-  { value: 'null', label: 'Every hour (no digest gate)' },
-  ...Array.from({ length: 24 }, (_, h) => ({
-    value: String(h),
-    label: `${String(h).padStart(2, '0')}:00 local time`,
-  })),
-];
+type SecurityError =
+  | { kind: 'key'; key: MessageKey }
+  | { kind: 'api'; err: unknown; fallback: MessageKey };
 
 export function SettingsPage({ onSettingsChanged }: SettingsPageProps) {
+  const t = useT();
   const [settings, setSettings] = React.useState<SettingsDto | null>(null);
   const [channels, setChannels] = React.useState<ChannelDto[]>([]);
   const [loading, setLoading] = React.useState(true);
@@ -47,14 +46,14 @@ export function SettingsPage({ onSettingsChanged }: SettingsPageProps) {
   const [currentPassword, setCurrentPassword] = React.useState('');
   const [newPassword, setNewPassword] = React.useState('');
   const [savingSecurity, setSavingSecurity] = React.useState(false);
-  const [securityError, setSecurityError] = React.useState<string | null>(null);
+  const [securityError, setSecurityError] = React.useState<SecurityError | null>(null);
 
   // One-time third-party token
   const [generatedToken, setGeneratedToken] = React.useState<string | null>(null);
   const [tokenRevealed, setTokenRevealed] = React.useState(false);
   const [rotatingToken, setRotatingToken] = React.useState(false);
 
-  // Channel editing sheet
+  // Channel editing dialog
   const [editingChannel, setEditingChannel] = React.useState<ChannelDto | null>(null);
   const [channelSheetOpen, setChannelSheetOpen] = React.useState(false);
   const [testingChannelId, setTestingChannelId] = React.useState<string | null>(null);
@@ -75,6 +74,19 @@ export function SettingsPage({ onSettingsChanged }: SettingsPageProps) {
     return Array.from(set).map((tz) => ({ value: tz, label: tz }));
   }, [timezone]);
 
+  const digestHourOptions = React.useMemo(
+    () => [
+      { value: 'null', label: t('settings.digest.everyHour') },
+      ...Array.from({ length: 24 }, (_, h) => ({
+        value: String(h),
+        label: t('settings.digest.hourOption', { hour: String(h).padStart(2, '0') }),
+      })),
+    ],
+    [t],
+  );
+
+  // Stable callback: translates at call time so switching language does not
+  // reload the page and discard unsaved form edits.
   const loadAll = React.useCallback(async () => {
     setLoading(true);
     try {
@@ -86,8 +98,8 @@ export function SettingsPage({ onSettingsChanged }: SettingsPageProps) {
       setAdminUsername(s.adminUsername);
       setChannels(ch.items);
     } catch (err) {
-      toast.error('Failed to load settings', {
-        description: err instanceof ApiError ? err.message : 'Request failed',
+      toast.error(translate('settings.toast.loadFailed'), {
+        description: getErrorMessage(err, 'settings.toast.unableLoad'),
       });
     } finally {
       setLoading(false);
@@ -108,11 +120,11 @@ export function SettingsPage({ onSettingsChanged }: SettingsPageProps) {
         defaultCurrency,
       });
       setSettings(res.settings);
-      toast.success('Preferences updated');
+      toast.success(t('settings.toast.prefsSaved'));
       await onSettingsChanged();
     } catch (err) {
-      toast.error('Update failed', {
-        description: err instanceof ApiError ? err.message : 'Unable to save preferences',
+      toast.error(t('settings.toast.updateFailed'), {
+        description: getErrorMessage(err, 'settings.toast.unableSavePrefs'),
       });
     } finally {
       setSavingPrefs(false);
@@ -123,15 +135,15 @@ export function SettingsPage({ onSettingsChanged }: SettingsPageProps) {
     e.preventDefault();
     setSecurityError(null);
     if (!adminUsername.trim()) {
-      setSecurityError('Admin username cannot be empty.');
+      setSecurityError({ kind: 'key', key: 'settings.error.usernameRequired' });
       return;
     }
     if (newPassword && newPassword.length < 8) {
-      setSecurityError('New password must be at least 8 characters.');
+      setSecurityError({ kind: 'key', key: 'settings.error.passwordTooShort' });
       return;
     }
     if (newPassword && !currentPassword) {
-      setSecurityError('Enter your current password to set a new password.');
+      setSecurityError({ kind: 'key', key: 'settings.error.currentPasswordRequired' });
       return;
     }
     setSavingSecurity(true);
@@ -144,15 +156,29 @@ export function SettingsPage({ onSettingsChanged }: SettingsPageProps) {
       setSettings(res.settings);
       setCurrentPassword('');
       setNewPassword('');
-      toast.success(res.passwordChanged ? 'Password rotated & session refreshed' : 'Username updated');
+      toast.success(
+        res.passwordChanged
+          ? t('settings.toast.passwordRotated')
+          : t('settings.toast.usernameUpdated'),
+      );
       await onSettingsChanged();
     } catch (err) {
-      const msg = err instanceof ApiError ? err.message : 'Security update failed';
-      setSecurityError(msg);
+      setSecurityError({
+        kind: 'api',
+        err,
+        fallback: 'settings.error.securityUpdateFailed',
+      });
     } finally {
       setSavingSecurity(false);
     }
   }
+
+  // Resolve at render time so a live language switch re-translates an existing error.
+  const securityErrorText = securityError
+    ? securityError.kind === 'key'
+      ? t(securityError.key)
+      : getErrorMessage(securityError.err, securityError.fallback)
+    : null;
 
   async function handleRotateToken() {
     setRotatingToken(true);
@@ -161,12 +187,12 @@ export function SettingsPage({ onSettingsChanged }: SettingsPageProps) {
       setGeneratedToken(res.token);
       setTokenRevealed(false);
       setSettings((prev) => (prev ? { ...prev, hasThirdPartyToken: true } : prev));
-      toast.success('Third-party API token generated', {
-        description: 'Copy it now — it will not be shown again after leaving this page.',
+      toast.success(t('settings.toast.tokenGenerated'), {
+        description: t('settings.toast.tokenGeneratedDesc'),
       });
     } catch (err) {
-      toast.error('Token generation failed', {
-        description: err instanceof ApiError ? err.message : 'Unable to generate token',
+      toast.error(t('settings.toast.tokenGenFailed'), {
+        description: getErrorMessage(err, 'settings.toast.unableGenerateToken'),
       });
     } finally {
       setRotatingToken(false);
@@ -177,28 +203,29 @@ export function SettingsPage({ onSettingsChanged }: SettingsPageProps) {
     if (!generatedToken) return;
     try {
       await navigator.clipboard.writeText(generatedToken);
-      toast.success('Token copied to clipboard');
+      toast.success(t('settings.toast.tokenCopied'));
     } catch {
-      toast.error('Clipboard permission denied');
+      toast.error(t('settings.toast.clipboardDenied'));
     }
   }
 
   async function handleQuickTestChannel(ch: ChannelDto) {
     setTestingChannelId(ch.id);
+    const channelName = formatChannelLabel(ch.id, ch.label);
     try {
       const res = await api.testChannel(ch.id);
       if (res.ok) {
-        toast.success(`${ch.label} test sent`, {
-          description: res.responseExcerpt || 'Delivered',
+        toast.success(t('settings.toast.channelTestSent', { channel: channelName }), {
+          description: res.responseExcerpt || t('settings.toast.delivered'),
         });
       } else {
-        toast.error(`${ch.label} test failed`, {
-          description: res.error || res.responseExcerpt || 'Failed',
+        toast.error(t('settings.toast.channelTestFailed', { channel: channelName }), {
+          description: describeChannelFailure(res.error || res.responseExcerpt || t('settings.toast.failed')),
         });
       }
     } catch (err) {
-      toast.error(`${ch.label} test error`, {
-        description: err instanceof ApiError ? err.message : 'Failed',
+      toast.error(t('settings.toast.channelTestError', { channel: channelName }), {
+        description: getErrorMessage(err, 'settings.toast.requestFailed'),
       });
     } finally {
       setTestingChannelId(null);
@@ -218,10 +245,10 @@ export function SettingsPage({ onSettingsChanged }: SettingsPageProps) {
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
-      toast.success('Backup exported');
+      toast.success(t('settings.toast.backupExported'));
     } catch (err) {
-      toast.error('Export failed', {
-        description: err instanceof ApiError ? err.message : 'Unable to export backup',
+      toast.error(t('settings.toast.exportFailed'), {
+        description: getErrorMessage(err, 'settings.toast.unableExport'),
       });
     } finally {
       setExporting(false);
@@ -236,11 +263,13 @@ export function SettingsPage({ onSettingsChanged }: SettingsPageProps) {
       const parsed = JSON.parse(text) as unknown;
       setRestorePayload(parsed);
       setRestoreFileName(file.name);
-      toast.info(`Loaded ${file.name}`, { description: 'Ready to restore.' });
+      toast.info(t('settings.toast.fileLoaded', { file: file.name }), {
+        description: t('settings.toast.fileLoadedDesc'),
+      });
     } catch {
       setRestorePayload(null);
       setRestoreFileName(null);
-      toast.error('Invalid JSON backup file');
+      toast.error(t('settings.toast.invalidJson'));
     }
   }
 
@@ -253,16 +282,20 @@ export function SettingsPage({ onSettingsChanged }: SettingsPageProps) {
         mode: restoreMode,
         allowEmpty: true,
       });
-      toast.success('Backup restored', {
-        description: `${res.restored.subscriptions} subscriptions, ${res.restored.payments} payments, ${res.restored.channels} channels`,
+      toast.success(t('settings.toast.restored'), {
+        description: t('settings.toast.restoredDesc', {
+          subscriptions: res.restored.subscriptions,
+          payments: res.restored.payments,
+          channels: res.restored.channels,
+        }),
       });
       setRestorePayload(null);
       setRestoreFileName(null);
       if (fileInputRef.current) fileInputRef.current.value = '';
       await Promise.all([loadAll(), onSettingsChanged()]);
     } catch (err) {
-      toast.error('Restore failed', {
-        description: err instanceof ApiError ? err.message : 'Unable to restore backup',
+      toast.error(t('settings.toast.restoreFailed'), {
+        description: getErrorMessage(err, 'settings.toast.unableRestore'),
       });
     } finally {
       setRestoring(false);
@@ -272,11 +305,13 @@ export function SettingsPage({ onSettingsChanged }: SettingsPageProps) {
   return (
     <>
       <div className="st-page-head">
-        <div>
-          <h1 className="st-page-head__title">Settings</h1>
-          <p className="st-page-head__sub">
-            Workspace timezone, reminder digest hour, notification channels, security, and backups.
-          </p>
+        <div className="st-page-head__main">
+          <div className="st-page-head__eyebrow">
+            <span className="st-page-head__dot" aria-hidden="true" />
+            {t('nav.settings')}
+          </div>
+          <h1 className="st-page-head__title">{t('settings.title')}</h1>
+          <p className="st-page-head__sub">{t('settings.subtitle')}</p>
         </div>
       </div>
 
@@ -292,21 +327,25 @@ export function SettingsPage({ onSettingsChanged }: SettingsPageProps) {
           <form className="st-panel" onSubmit={handleSavePreferences}>
             <div className="st-panel__head st-panel__head--bordered">
               <div>
-                <h2 className="st-panel__title">General & Preferences</h2>
-                <p className="st-panel__sub">
-                  Civil date calculation, daily reminder digest window, and normalized display currency.
-                </p>
+                <h2 className="st-panel__title">{t('settings.prefs.title')}</h2>
+                <p className="st-panel__sub">{t('settings.prefs.sub')}</p>
               </div>
-              <Button type="submit" variant="primary" size="sm" disabled={savingPrefs}>
-                {savingPrefs ? 'Saving…' : 'Save preferences'}
+              <Button
+                type="submit"
+                variant="primary"
+                size="sm"
+                disabled={savingPrefs}
+                data-testid="save-preferences"
+              >
+                {savingPrefs ? t('common.saving') : t('settings.prefs.save')}
               </Button>
             </div>
 
             <div className="st-form-grid--3">
               <Field as="div">
-                <FieldLabel>Timezone</FieldLabel>
+                <FieldLabel>{t('settings.field.timezone')}</FieldLabel>
                 <Select
-                  label="Timezone"
+                  label={t('settings.field.timezone')}
                   options={tzOptions}
                   value={timezone}
                   onValueChange={setTimezone}
@@ -314,9 +353,9 @@ export function SettingsPage({ onSettingsChanged }: SettingsPageProps) {
               </Field>
 
               <Field as="div">
-                <FieldLabel>Default currency</FieldLabel>
+                <FieldLabel>{t('settings.field.defaultCurrency')}</FieldLabel>
                 <Select
-                  label="Default currency"
+                  label={t('settings.field.defaultCurrency')}
                   options={CURRENCY_OPTIONS}
                   value={defaultCurrency}
                   onValueChange={setDefaultCurrency}
@@ -324,32 +363,31 @@ export function SettingsPage({ onSettingsChanged }: SettingsPageProps) {
               </Field>
 
               <Field as="div">
-                <FieldLabel>Daily digest hour</FieldLabel>
+                <FieldLabel>{t('settings.field.digestHour')}</FieldLabel>
                 <Select
-                  label="Daily digest hour"
-                  options={DIGEST_HOUR_OPTIONS}
+                  label={t('settings.field.digestHour')}
+                  options={digestHourOptions}
                   value={digestHour}
                   onValueChange={setDigestHour}
                 />
               </Field>
             </div>
 
-            <FieldHint>
-              Daily offset reminders fire during this local hour. Hourly overdue repeat alerts ignore this gate.
-            </FieldHint>
+            <FieldHint>{t('settings.prefs.digestHint')}</FieldHint>
           </form>
 
           {/* 2. Notification Channels (11 channels) */}
           <section className="st-panel">
             <div className="st-panel__head st-panel__head--bordered">
               <div>
-                <h2 className="st-panel__title">Notification Channels</h2>
-                <p className="st-panel__sub">
-                  Up to 11 delivery adapters. Secret keys are write-only and masked in API responses.
-                </p>
+                <h2 className="st-panel__title">{t('settings.channels.title')}</h2>
+                <p className="st-panel__sub">{t('settings.channels.sub')}</p>
               </div>
               <Badge size="sm" variant={channels.some((c) => c.enabled) ? 'success' : 'default'} dot>
-                {channels.filter((c) => c.enabled).length} / {channels.length} enabled
+                {t('settings.channels.enabledCount', {
+                  enabled: channels.filter((c) => c.enabled).length,
+                  total: channels.length,
+                })}
               </Badge>
             </div>
 
@@ -365,19 +403,22 @@ export function SettingsPage({ onSettingsChanged }: SettingsPageProps) {
                       </span>
                       <div className="st-channel-card__meta">
                         <div className="st-channel-card__name">
-                          <span>{ch.label}</span>
+                          <span>{formatChannelLabel(ch.id, ch.label)}</span>
                           <Badge
                             size="sm"
                             variant={ch.enabled ? 'success' : 'default'}
                             dot={ch.enabled}
                           >
-                            {ch.enabled ? 'Enabled' : 'Off'}
+                            {ch.enabled ? t('settings.channel.enabled') : t('settings.channel.off')}
                           </Badge>
                         </div>
                         <div className="st-channel-card__sub tabular">
                           {totalSecrets > 0
-                            ? `${configuredSecrets}/${totalSecrets} secret(s) set`
-                            : 'No secrets required'}
+                            ? t('settings.channel.secretsSet', {
+                                configured: configuredSecrets,
+                                total: totalSecrets,
+                              })
+                            : t('settings.channel.noSecrets')}
                         </div>
                       </div>
                     </div>
@@ -388,17 +429,20 @@ export function SettingsPage({ onSettingsChanged }: SettingsPageProps) {
                         disabled={testingChannelId === ch.id}
                         onClick={() => void handleQuickTestChannel(ch)}
                       >
-                        {testingChannelId === ch.id ? '…' : 'Test'}
+                        {testingChannelId === ch.id
+                          ? t('settings.channel.testing')
+                          : t('common.test')}
                       </Button>
                       <Button
                         variant="soft"
                         size="sm"
+                        data-testid={`configure-channel-${ch.id}`}
                         onClick={() => {
                           setEditingChannel(ch);
                           setChannelSheetOpen(true);
                         }}
                       >
-                        Configure
+                        {t('settings.channel.configure')}
                       </Button>
                     </div>
                   </div>
@@ -411,10 +455,11 @@ export function SettingsPage({ onSettingsChanged }: SettingsPageProps) {
           <section className="st-panel">
             <div className="st-panel__head st-panel__head--bordered">
               <div>
-                <h2 className="st-panel__title">Security & API Token</h2>
+                <h2 className="st-panel__title">{t('settings.security.title')}</h2>
                 <p className="st-panel__sub">
-                  Rotate administrator credentials or issue a Bearer token for external{' '}
-                  <span className="mono">POST /api/notify</span> triggers.
+                  {t('settings.security.subBefore')}
+                  <span className="mono">POST /api/notify</span>
+                  {t('settings.security.subAfter')}
                 </p>
               </div>
             </div>
@@ -422,7 +467,7 @@ export function SettingsPage({ onSettingsChanged }: SettingsPageProps) {
             <form className="st-form-stack" onSubmit={handleSaveSecurity}>
               <div className="st-form-grid--3">
                 <Field>
-                  <FieldLabel>Admin username</FieldLabel>
+                  <FieldLabel>{t('settings.field.adminUsername')}</FieldLabel>
                   <Input
                     value={adminUsername}
                     onChange={(e) => setAdminUsername(e.target.value)}
@@ -430,32 +475,34 @@ export function SettingsPage({ onSettingsChanged }: SettingsPageProps) {
                   />
                 </Field>
                 <Field>
-                  <FieldLabel>Current password</FieldLabel>
+                  <FieldLabel>{t('settings.field.currentPassword')}</FieldLabel>
                   <Input
                     type="password"
                     value={currentPassword}
                     onChange={(e) => setCurrentPassword(e.target.value)}
                     autoComplete="current-password"
-                    placeholder="Required to change"
+                    placeholder={t('settings.placeholder.currentPassword')}
                   />
                 </Field>
                 <Field>
-                  <FieldLabel>New password</FieldLabel>
+                  <FieldLabel>{t('settings.field.newPassword')}</FieldLabel>
                   <Input
                     type="password"
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
                     autoComplete="new-password"
-                    placeholder="Minimum 8 characters"
+                    placeholder={t('settings.placeholder.newPassword')}
                   />
                 </Field>
               </div>
               {newPassword && <PasswordStrength value={newPassword} />}
-              {securityError && <FieldError role="alert">{securityError}</FieldError>}
+              {securityErrorText && <FieldError role="alert">{securityErrorText}</FieldError>}
 
               <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
                 <Button type="submit" variant="primary" size="sm" disabled={savingSecurity}>
-                  {savingSecurity ? 'Updating…' : 'Update credentials'}
+                  {savingSecurity
+                    ? t('settings.security.updating')
+                    : t('settings.security.update')}
                 </Button>
               </div>
             </form>
@@ -465,15 +512,18 @@ export function SettingsPage({ onSettingsChanged }: SettingsPageProps) {
             <div className="st-form-stack">
               <div className="st-panel__head">
                 <div>
-                  <h3 className="st-panel__title">Third-party trigger token</h3>
+                  <h3 className="st-panel__title">{t('settings.security.tokenTitle')}</h3>
                   <p className="st-panel__sub">
-                    Authenticate webhooks via{' '}
-                    <span className="mono">Authorization: Bearer &lt;token&gt;</span>.
+                    {t('settings.security.tokenSubBefore')}
+                    <span className="mono">Authorization: Bearer &lt;token&gt;</span>
+                    {t('settings.security.tokenSubAfter')}
                   </p>
                 </div>
                 <div className="st-row-actions">
                   <Badge variant={settings?.hasThirdPartyToken ? 'success' : 'default'} size="sm" dot>
-                    {settings?.hasThirdPartyToken ? 'Active' : 'Not configured'}
+                    {settings?.hasThirdPartyToken
+                      ? t('settings.security.tokenActive')
+                      : t('settings.security.tokenNotConfigured')}
                   </Badge>
                   <Button
                     variant="soft"
@@ -482,10 +532,10 @@ export function SettingsPage({ onSettingsChanged }: SettingsPageProps) {
                     disabled={rotatingToken}
                   >
                     {rotatingToken
-                      ? 'Generating…'
+                      ? t('settings.security.generating')
                       : settings?.hasThirdPartyToken
-                        ? 'Rotate token'
-                        : 'Generate token'}
+                        ? t('settings.security.rotateToken')
+                        : t('settings.security.generateToken')}
                   </Button>
                 </div>
               </div>
@@ -495,15 +545,15 @@ export function SettingsPage({ onSettingsChanged }: SettingsPageProps) {
                   revealed={tokenRevealed}
                   onRevealedChange={setTokenRevealed}
                   bleed={40}
-                  label="Reveal one-time API token"
+                  label={t('settings.security.revealToken')}
                 >
                   <div className="st-secret-box">
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                       <span className="st-secret-box__label">
-                        One-time Bearer token (stored as SHA-256 hash)
+                        {t('settings.security.tokenLabel')}
                       </span>
                       <Button variant="soft" size="sm" onClick={() => void handleCopyToken()}>
-                        Copy
+                        {t('settings.security.copy')}
                       </Button>
                     </div>
                     <div className="st-secret-box__val" data-veil-cell="">
@@ -519,13 +569,17 @@ export function SettingsPage({ onSettingsChanged }: SettingsPageProps) {
           <section className="st-panel">
             <div className="st-panel__head st-panel__head--bordered">
               <div>
-                <h2 className="st-panel__title">Backup & Restore</h2>
-                <p className="st-panel__sub">
-                  Export or restore subscriptions, payment records, and channels as JSON. Auth secrets are never exported.
-                </p>
+                <h2 className="st-panel__title">{t('settings.backup.title')}</h2>
+                <p className="st-panel__sub">{t('settings.backup.sub')}</p>
               </div>
-              <Button variant="soft" size="sm" onClick={() => void handleExport()} disabled={exporting}>
-                {exporting ? 'Exporting…' : 'Export JSON backup'}
+              <Button
+                variant="soft"
+                size="sm"
+                onClick={() => void handleExport()}
+                disabled={exporting}
+                data-testid="export-backup"
+              >
+                {exporting ? t('settings.backup.exporting') : t('settings.backup.export')}
               </Button>
             </div>
 
@@ -542,7 +596,7 @@ export function SettingsPage({ onSettingsChanged }: SettingsPageProps) {
                 checked={includeSecrets}
                 onChange={(e) => setIncludeSecrets(e.target.checked)}
               />
-              Include notification channel secrets in export
+              {t('settings.backup.includeSecrets')}
             </label>
 
             <div className="st-divider" />
@@ -558,17 +612,20 @@ export function SettingsPage({ onSettingsChanged }: SettingsPageProps) {
                 }}
               >
                 <div>
-                  <div style={{ fontSize: 13, fontWeight: 600 }}>Restore from JSON</div>
+                  <div style={{ fontSize: 13, fontWeight: 600 }}>
+                    {t('settings.backup.restoreTitle')}
+                  </div>
                   <div style={{ fontSize: 12, color: 'var(--fabric-text-dim)' }}>
                     {restoreFileName
-                      ? `Selected: ${restoreFileName}`
-                      : 'Choose a previously exported SubsTracker v4 backup file.'}
+                      ? t('settings.backup.selectedFile', { file: restoreFileName })
+                      : t('settings.backup.restoreHint')}
                   </div>
                 </div>
                 <Segmented
+                  aria-label={t('settings.backup.modeLabel')}
                   options={[
-                    { value: 'merge', label: 'Merge' },
-                    { value: 'replace', label: 'Replace all' },
+                    { value: 'merge', label: t('settings.backup.modeMerge') },
+                    { value: 'replace', label: t('settings.backup.modeReplace') },
                   ]}
                   value={restoreMode}
                   onValueChange={(v) => setRestoreMode(v as 'merge' | 'replace')}
@@ -583,14 +640,14 @@ export function SettingsPage({ onSettingsChanged }: SettingsPageProps) {
                     accept="application/json,.json"
                     onChange={(e) => void handleFileSelected(e)}
                     style={{ display: 'none' }}
-                    aria-label="Choose JSON backup file"
+                    aria-label={t('settings.backup.chooseFileLabel')}
                   />
                   <Button
                     variant="soft"
                     size="sm"
                     onClick={() => fileInputRef.current?.click()}
                   >
-                    Choose JSON file
+                    {t('settings.backup.chooseFile')}
                   </Button>
                   {restoreFileName && (
                     <span style={{ fontSize: 12.5, color: 'var(--fabric-text-mid)' }} className="mono">
@@ -609,14 +666,17 @@ export function SettingsPage({ onSettingsChanged }: SettingsPageProps) {
                         size="sm"
                         disabled={!restorePayload || restoring}
                       >
-                        {restoring ? 'Restoring…' : 'Replace & restore'}
+                        {restoring
+                          ? t('settings.backup.restoring')
+                          : t('settings.backup.replaceRestore')}
                       </Button>
                     }
-                    title="Replace all existing data?"
+                    title={t('settings.backup.confirmTitle')}
                     description={
                       <>
-                        This will atomically clear existing subscriptions, payment records, and
-                        channel settings before importing <b>{restoreFileName}</b>.
+                        {t('settings.backup.confirmDescBefore')}
+                        <b>{restoreFileName}</b>
+                        {t('settings.backup.confirmDescAfter')}
                       </>
                     }
                     onClose={(reason) => {
@@ -626,10 +686,10 @@ export function SettingsPage({ onSettingsChanged }: SettingsPageProps) {
                     }}
                   >
                     <Button variant="ghost" data-close="cancel">
-                      Cancel
+                      {t('common.cancel')}
                     </Button>
                     <Button variant="danger" data-close="confirm">
-                      Replace all
+                      {t('settings.backup.replaceConfirm')}
                     </Button>
                   </Dialog>
                 ) : (
@@ -639,7 +699,7 @@ export function SettingsPage({ onSettingsChanged }: SettingsPageProps) {
                     disabled={!restorePayload || restoring}
                     onClick={() => void executeRestore()}
                   >
-                    {restoring ? 'Restoring…' : 'Merge & restore'}
+                    {restoring ? t('settings.backup.restoring') : t('settings.backup.mergeRestore')}
                   </Button>
                 )}
               </div>
