@@ -16,6 +16,7 @@
 
 - [ ] `npm run typecheck` passes
 - [ ] `npm test` passes (unit / worker / acceptance)
+- [ ] `npm run audit:prod` passes (production dependencies clean)
 - [ ] `npm run build` passes
 - [ ] `npm run e2e` passes locally (or CI e2e is green)
 - [ ] New/updated regression tests cover the change (or N/A)
@@ -41,6 +42,8 @@
 ## Documentation
 
 - [ ] README / docs updated for behavior, API, env vars, scripts or deployment changes
+- [ ] `CHANGELOG.md` `[Unreleased]` updated; `ROADMAP.md` checked off / adjusted when a roadmap item ships
+- [ ] Test counts/badges in README/development/lessons updated if the baseline changed
 - [ ] No stale claims in docs (verified against the code)
 
 ## Security checklist
@@ -50,7 +53,9 @@
 - [ ] User-controlled values are escaped when rendered; no `dangerouslySetInnerHTML` with user data
 - [ ] Error responses do not leak SQL/stack/internal details
 - [ ] New endpoints/channels documented in `docs/api.md`
-- [ ] No `pull_request_target`, no secrets echoed in CI, workflow permissions stay `contents: read`
+- [ ] CSP / security headers / body caps / rate limits / error codes updated in docs when changed
+- [ ] No `pull_request_target`, no secrets echoed in CI, workflow permissions stay `contents: read`, Actions pinned to commit SHAs
+- [ ] Dev-only dependency advisories assessed; production audit stays clean
 
 ## Notes for reviewers
 
