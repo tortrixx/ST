@@ -7,6 +7,7 @@
 
 <p align="center">
   <a href="https://github.com/tortrixx/ST/actions/workflows/ci.yml"><img src="https://github.com/tortrixx/ST/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="https://github.com/tortrixx/ST/releases"><img src="https://img.shields.io/github/v/release/tortrixx/ST?color=111111" alt="Latest release" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-111111.svg" alt="License: MIT" /></a>
   <img src="https://img.shields.io/badge/Node-22-339933?logo=nodedotjs&logoColor=white" alt="Node 22" />
   <img src="https://img.shields.io/badge/React-19-61dafb?logo=react&logoColor=111111" alt="React 19" />
@@ -160,6 +161,7 @@ flowchart LR
 | [部署与运维](docs/deployment.md) | Cloudflare 部署、CI/CD、备份 Runbook、安全加固与已知限制、可观测性 |
 | [贡献指南](docs/contributing.md) | 分支/PR 流程、检查清单、i18n 规范、测试要求、提交风格 |
 | [安全策略](SECURITY.md) | 漏洞报告渠道、支持版本、响应流程、已知限制与安全测试约定 |
+| [发布页](https://github.com/tortrixx/ST/releases) | 版本发布记录与源码归档；当前版本 `v4.0.0` |
 | [版本变更](CHANGELOG.md) | Keep a Changelog 格式的发布记录；4.0.0 含两轮独立审计修复，`[Unreleased]` 保留给后续改动 |
 | [路线图](ROADMAP.md) | 产品、安全加固、i18n、质量与可观测性的 Now / Next / Later |
 | [经验教训](docs/lessons-learned.md) | 安全、前端、测试与流程复盘，以及持续积累的检查清单 |

@@ -124,6 +124,28 @@ PR 模板（含测试、浏览器、i18n、文档、安全检查项）与 Issue 
 - 为 GitHub Actions 创建最小权限 API Token 并保护 `production` environment；为 Worker 绑定自定义域名、开启 SSL/TLS 严格模式。
 - 定期运行 `npm run audit:prod` 并升级 `wrangler` / `vitest` 等开发工具链；升级 Playwright 或 CI runner 前先验证 Chromium 可安装。
 
+## 发布与版本（维护者）
+
+版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)（当前 `4.0.0`），发布记录遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。标准流程：
+
+1. **准备发布 PR**：把 [CHANGELOG](../CHANGELOG.md) 的 `[Unreleased]` 条目整理到新版本号与日期下，同步升级 `package.json` 的 `version`；检查 README 的测试基线/badge、`ROADMAP` 勾选与 `docs/lessons-learned.md` 是否已更新。
+2. **合并并等 CI 全绿**：PR 合并到 `main` 后确认 `CI`（`quality` + `e2e`）在 `main` 上通过；不要绕过必需检查。
+3. **打标签并创建 Release**：
+
+   ```bash
+   git checkout main && git pull --ff-only
+   git tag -a v4.0.1 -m "SubsTracker v4.0.1"
+   git push origin v4.0.1
+   gh release create v4.0.1 --title "SubsTracker v4.0.1" --notes-file /tmp/release-notes.md
+   ```
+
+   Release notes 建议包含：亮点、升级/迁移注意（如 D1 迁移、`npm run build` 步骤变化）、安全修复、验证基线（测试/E2E 数量）与已知限制；完整条目链接 `CHANGELOG.md`。
+4. **部署（如需）**：走 `Actions → Deploy (manual)`，确认 Secrets 与 `D1_DATABASE_ID`；若含迁移，先跑迁移再部署（见上方 CI/CD 与迁移说明）。
+5. **上线冒烟**：`/api/health`、初始化/登录、新建一条测试订阅并续订、渠道测试、导出备份；检查 Worker 日志（`npx wrangler tail`）与活动日志。
+6. **收尾**：在 `[Unreleased]` 保留空占位、把本次经验沉淀到 [lessons-learned](lessons-learned.md)、更新 [ROADMAP](../ROADMAP.md) 状态与发布链接。
+
+> 本仓库已发布 `v4.0.0`（PR [#1](https://github.com/tortrixx/ST/pull/1)，合并提交 `cc766fd`）。发布前完整验证见 PR 描述与评论；当前 `main` 的 CI 状态以 Actions 为准。
+
 ## 可观测性
 
 - **Worker 日志**：`npx wrangler tail` 实时查看；未捕获异常（`Unhandled worker error`）与调度跳过订阅的错误（`Scheduler: skipping subscription …`）打到 `console.error`，含堆栈但**不返回客户端**。

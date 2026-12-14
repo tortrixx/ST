@@ -14,7 +14,7 @@
 
 ## 已交付：v4.0.0（2026-12-14）
 
-基于上游 [`wangwangit/SubsTracker`](https://github.com/wangwangit/SubsTracker) v3 的独立重写，见 [CHANGELOG.md](CHANGELOG.md#400---2026-12-14)。
+基于上游 [`wangwangit/SubsTracker`](https://github.com/wangwangit/SubsTracker) v3 的独立重写，已通过 PR [#1](https://github.com/tortrixx/ST/pull/1) 合并到 `main` 并发布 `v4.0.0`；变更见 [CHANGELOG.md](CHANGELOG.md#400---2026-12-14)、发布见 [Releases](https://github.com/tortrixx/ST/releases)。
 
 - [x] 单 Worker（静态资源 + `/api` + 每小时 Cron）+ D1 8 表架构
 - [x] 订阅、续订策略、付款流水、公历/农历账单与 1900–2100 边界

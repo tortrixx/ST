@@ -2,6 +2,8 @@
 
 欢迎 Issue 和 PR。开始前请先读 [development.md](development.md) 把本地环境跑起来；架构与数据模型见 [architecture.md](architecture.md)。
 
+发布流程见 [部署文档的“发布与版本”](deployment.md#发布与版本维护者)。
+
 相关文档：[README](../README.md) · [SECURITY](../SECURITY.md)（漏洞报告）· [CHANGELOG](../CHANGELOG.md)（发布记录与 `[Unreleased]`）· [ROADMAP](../ROADMAP.md)（方向与优先级）· [经验教训](lessons-learned.md)（踩过的坑与检查清单）· [部署与安全限制](deployment.md#安全加固与已知限制)。
 
 ## 分支与提交

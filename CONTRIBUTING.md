@@ -11,4 +11,6 @@
 4. 行为变更写入 [CHANGELOG.md](CHANGELOG.md) 的 `[Unreleased]`；里程碑调整同步 [ROADMAP.md](ROADMAP.md)；复盘见 [docs/lessons-learned.md](docs/lessons-learned.md)。
 5. PR 描述写清改了什么、怎么验证的（命令或截图），并勾选 `.github/PULL_REQUEST_TEMPLATE.md` 的检查项。
 
+维护者发布新版本请按 [docs/deployment.md 的发布与版本](docs/deployment.md#发布与版本维护者) 执行。
+
 安全相关问题请不要公开提 Issue：按 [SECURITY.md](SECURITY.md) 私下报告，并先对照 [docs/deployment.md](docs/deployment.md#安全加固与已知限制) 的已知限制评估影响。

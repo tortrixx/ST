@@ -12,6 +12,8 @@
 
 ## [4.0.0] - 2026-12-14
 
+> 发布标签：`v4.0.0` · 合并提交：`cc766fd`（PR [#1](https://github.com/tortrixx/ST/pull/1)）
+
 首个 v4 版本：基于上游 `wangwangit/SubsTracker` v3 的定位与思路独立重写，保留"订阅追踪 + 多渠道到期提醒"，替换为 React SPA + Hono Worker + Cloudflare D1 的单 Worker 架构。
 
 ### Added
