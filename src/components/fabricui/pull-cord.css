@@ -1,0 +1,112 @@
+/*
+ * Pull Cord — a switch on a cord, hanging from a small mount.
+ *
+ *  - pull the bead down until it clicks and it flips (role="switch")
+ *  - let go and the cord's reeled back in, bobbing and swaying
+ *  - tap the bead, or press Enter or Space, and it's pulled for you
+ *  - a mouse brushing past pushes it
+ *
+ * The cord is a twisted thread (its twist runs out of the mount as it's drawn
+ * out), the bead a turned knob. Light in dark mode, dark in light.
+ * pull-cord-engine.js moves it; components/fabricui/pull-cord.tsx renders it.
+ */
+.pcd:where(.fui-pull-cord, .fui-pull-cord *) {
+  --pcd-cord: #d6d6d2;
+  --pcd-twist: rgb(0 0 0 / 0.32);
+  --pcd-bead-hi: #ffffff;
+  --pcd-bead: #d4d4d0;
+  --pcd-bead-lo: #84847f;
+  --pcd-collar: #a9a9a4;
+  --pcd-mount: #2a2a2a;
+  --pcd-mount-edge: rgb(255 255 255 / 0.07);
+  flex: none;
+  position: relative;
+  display: inline-block;
+  width: 48px;
+  height: calc(var(--pcd-len, 140px) + 30px);
+  -webkit-tap-highlight-color: transparent;
+}
+[data-theme="light"] .pcd:where(.fui-pull-cord, .fui-pull-cord *) {
+  --pcd-cord: #2f2f2f;
+  --pcd-twist: rgb(255 255 255 / 0.2);
+  --pcd-bead-hi: #707070;
+  --pcd-bead: #2e2e2e;
+  --pcd-bead-lo: #0c0c0c;
+  --pcd-collar: #4a4a4a;
+  --pcd-mount: #f0f0f0;
+  --pcd-mount-edge: #e2e2e2;
+}
+
+/* the mount it hangs from */
+.pcd-mount:where(.fui-pull-cord, .fui-pull-cord *) {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: 26px;
+  height: 7px;
+  margin-left: -13px;
+  border-radius: 0 0 7px 7px;
+  background: var(--pcd-mount);
+  box-shadow: inset 0 -1px 0 var(--pcd-mount-edge);
+}
+
+/* the cord: drawn from the mount (0, 0) */
+.pcd-svg:where(.fui-pull-cord, .fui-pull-cord *) {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  pointer-events: none;
+}
+.pcd-svg path:where(.fui-pull-cord, .fui-pull-cord *) { fill: none; }
+.pcd-cord:where(.fui-pull-cord, .fui-pull-cord *) { stroke: var(--pcd-cord); stroke-width: 2.4; stroke-linecap: round; }
+.pcd-twist:where(.fui-pull-cord, .fui-pull-cord *) { stroke: var(--pcd-twist); stroke-width: 2.4; stroke-dasharray: 1.3 1.6; }
+.pcd-hit:where(.fui-pull-cord, .fui-pull-cord *) {
+  stroke: transparent;
+  stroke-width: 16;
+  pointer-events: stroke;
+  cursor: grab;
+  touch-action: none;
+}
+
+/* the bead, hanging from the cord's end (the engine moves and turns it) */
+.pcd-pull:where(.fui-pull-cord, .fui-pull-cord *) {
+  all: unset;
+  box-sizing: border-box;
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: 14px;
+  height: 24px;
+  margin-left: -7px;
+  border-radius: 7px;
+  transform-origin: 50% 0;
+  transform: translateY(var(--pcd-len, 140px));
+  background: radial-gradient(130% 80% at 30% 24%, var(--pcd-bead-hi), var(--pcd-bead) 46%, var(--pcd-bead-lo));
+  box-shadow: inset 0 -2px 3px rgb(0 0 0 / 0.22), inset 0 1px 0 rgb(255 255 255 / 0.25);
+  cursor: grab;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+}
+/* a bigger place to take hold of it */
+.pcd-pull:where(.fui-pull-cord, .fui-pull-cord *)::before {
+  content: "";
+  position: absolute;
+  inset: -12px -14px;
+}
+/* the collar the cord goes into */
+.pcd-pull:where(.fui-pull-cord, .fui-pull-cord *)::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: -2px;
+  width: 6px;
+  height: 4px;
+  margin-left: -3px;
+  border-radius: 2px;
+  background: var(--pcd-collar);
+}
+.pcd-pull:where(.fui-pull-cord, .fui-pull-cord *):focus-visible { outline: var(--fabric-focus); outline-offset: 3px; }
+.pcd[data-held]:where(.fui-pull-cord, .fui-pull-cord *) :where(.pcd-pull, .pcd-hit) { cursor: grabbing; }

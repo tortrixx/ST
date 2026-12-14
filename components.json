@@ -1,0 +1,15 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry.json",
+  "style": "default",
+  "rsc": false,
+  "tsx": true,
+  "aliases": {
+    "components": "@/components",
+    "utils": "@/lib",
+    "ui": "@/components/fabricui",
+    "lib": "@/lib/fabricui"
+  },
+  "registries": {
+    "@fabrickit": "https://fabrickit.org/r/{name}.json"
+  }
+}
