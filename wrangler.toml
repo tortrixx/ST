@@ -1,6 +1,11 @@
 name = "substracker"
 main = "src/worker/index.ts"
 compatibility_date = "2025-02-01"
+workers_dev = true
+
+routes = [
+  { pattern = "742389.xyz", custom_domain = true }
+]
 
 [assets]
 directory = "./dist"

@@ -29,6 +29,15 @@
 - [x] 两轮独立审计（后端/前端）与 pre-PR 复核：无 P0，2 个 P1 与全部 P2 已修复并补回归——HTML ID 转义与恢复 ID 字符集、PATCH CAS/同毫秒续订补偿、恢复 400/500 分类、bootstrap 策略、UTF-8 字节流式 413、URL 路径/请求头裸 token 脱敏、搜索/分页/汇率边界、对比度/开关标签/中文错误/弹窗快捷键/离线重试
 - [x] 文档集：README、使用/开发/架构/API/部署/贡献指南、CHANGELOG、ROADMAP、经验教训、SECURITY
 
+## 已上线：生产实例（2026-12-14）
+
+- [x] 线上地址 <https://742389.xyz>（备用 <https://substracker.szn624334.workers.dev>）；Worker `substracker` + D1 `substracker-db`（APAC）+ 每小时 Cron
+- [x] 自定义域名与边缘：清理冲突 CNAME、Worker 自定义域名记录与证书、Always Use HTTPS（HTTP 301 → HTTPS）；CSP/HSTS/CORP 等由 Worker 发送
+- [x] 真实浏览器端到端冒烟：管理员初始化与登录、新建并续订测试订阅、ntfy 测试通知实际送达、JSON 备份导出；生产 Cron 触发已注册（`0 * * * *`），并通过临时提前触发验证了 `scheduled → D1 → ntfy` 的失败重试与成功去重（已恢复原计划，首个自然整点运行待观察；详见 [上线验证记录](docs/deployment.md#上线验证记录)）
+- [x] 验证后清理测试订阅、测试渠道、测试备份文件与测试日志（最终 D1：订阅/付款/渠道/日志为 0，设置保留）；管理员凭据仅由维护者本地保管（`.wrangler/` 已忽略），首次登录后建议改密
+- [ ] 配置 GitHub Actions 部署 Secrets（`CLOUDFLARE_API_TOKEN` 含 Workers Routes:Edit / Zone:Read、`CLOUDFLARE_ACCOUNT_ID`、`D1_DATABASE_ID`）并演练一次 `Deploy (manual)`；当前生产为本地 OAuth + `wrangler deploy` 手动部署
+- [ ] 可选加固：Minimum TLS Version 提到 1.2、Cloudflare Access / WAF、为 `www.742389.xyz` 增加跳转入口
+
 ## Now：v4.0.x — 质量底座与持续加固
 
 目标：4.0.0 已完成两轮独立审计与独立复核；接下来把"能跑"提升为"可持续维护"，并继续处理审计中确认的中长期风险。

@@ -8,7 +8,21 @@
 
 ## [Unreleased]
 
-> 暂无未发布变更。下一次发布前的修复按 Added / Changed / Fixed / Security / Docs / CI / Tests / Removed 记录在此；4.0.0 的审计修复已并入下方发布条目。
+### Added
+
+- **生产部署配置**：`wrangler.toml` 增加自定义域名 `742389.xyz`（`custom_domain = true`）与 `workers_dev = true`；线上实例 <https://742389.xyz>（备用 <https://substracker.szn624334.workers.dev>），Worker `substracker` + D1 `substracker-db`（APAC）+ 每小时 Cron。
+- 部署文档新增「本仓库线上实例」「自定义域名与 workers.dev」「上线验证记录」；补充 Edge 配置（Always Use HTTPS、Web Analytics 自动注入与 CSP 冲突）以及 `Workers Routes:Edit` / `Zone:Read` Token 权限说明。
+- `docs/lessons-learned.md` 新增首次部署 Cloudflare Worker 的踩坑记录与部署检查清单。
+
+### Changed
+
+- 2026-12-14 首次生产部署：浏览器 OAuth 登录 → 远程 D1 迁移 → 构建 → `wrangler deploy`；部署后立即用 `BOOTSTRAP_ADMIN_PASSWORD` 完成管理员初始化并删除该 secret，管理员凭据不入仓库。
+- 删除 `742389.xyz` 原有冲突 CNAME（指向 `lady.ns.cloudflare.com`，导致 Error 1000），由 Worker 自定义域名记录接管；Zone 开启 Always Use HTTPS，并关闭 Cloudflare Web Analytics 自动注入，避免与 `script-src 'self'` CSP 冲突。
+- 生产 Cron 链路验证：临时将 `0 * * * *` 提前为每分钟触发后恢复（传播期间共 12 次运行）；实测 ntfy 超时/429 重试、第 4 次成功后的去重与真实送达，随后清理测试订阅、渠道、日志与测试备份；首个自然整点运行待 2026-12-15 00:00 CST 观察。
+
+### Docs
+
+- README 增加线上实例入口、自定义域名部署前置与初始化提醒；ROADMAP 新增生产实例状态；部署 workflow 的 Token 权限注释与校验提示同步更新。
 
 ## [4.0.0] - 2026-12-14
 

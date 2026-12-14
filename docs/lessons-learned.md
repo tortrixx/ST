@@ -305,6 +305,18 @@ E2E 用例 C 的偶发失败最终定位到两个真实产品问题（焦点抢�
 
 **第二轮独立审计（按 P0/P1/P2 定级，无 P0）**：在第一轮交付并开启 PR 后，再用两个只读 subagent 分头审查后端/基础设施与前端/UX，要求"每条发现给可复现步骤/行号，并如实声明未验证项"。结果没有 P0，但各有 1 条 P1（ID HTML 注入、PATCH/同毫秒并发）与一批 P2；修复后再跑一轮独立复核，把"文档漂移"也作为审查对象。经验：审计报告里的"verified solid"与"doc drift"同样有价值；修复要连带更新测试、E2E、CHANGELOG/ROADMAP/lessons 与文档计数，否则下一轮审计又会报文档不一致。
 
+### 4.1 首次部署 Cloudflare Worker（2026-12-14 生产上线）
+
+- **先 DNS 后绑定域名**：`742389.xyz` 原有一条 proxied `CNAME → lady.ns.cloudflare.com`，访问返回 `403` / Error 1000（DNS points to prohibited IP）。`custom_domain = true` 只负责创建 Worker 记录，不会先替你清理冲突记录；先删旧记录再部署，Cloudflare 随后自动生成 `Worker` 记录与证书（本次证书由 Google Trust Services 签发，约 1–2 分钟生效）。
+- **`routes` 与 `workers_dev` 的隐式关系**：只声明 `custom_domain` 路由时 Wrangler 会关闭 workers.dev，首次部署后 `...workers.dev` 请求返回 1042；显式 `workers_dev = true` 并再部署一次后恢复。新建的 workers.dev 路由还有约 1–2 分钟传播窗口，首查 1042 不要误判为失败。
+- **OAuth scope 会过期/缺失**：本机旧 wrangler OAuth 凭据刷新返回 400，且 scope 缺少 `d1:write`；重新 `npx wrangler login`（在电脑浏览器完成授权）后拿到完整 scope，`d1 create` 与部署才成功。GitHub Actions 使用 API Token 时，自定义域名还需要 `Workers Routes:Edit` 与 `Zone:Read`，不能只给 Scripts/D1。
+- **初始化窗口**：Worker 一旦可公开访问，`/api/auth/setup` 就是先到先得。部署后应第一时间 `wrangler secret put BOOTSTRAP_ADMIN_PASSWORD`（支持 stdin 管道）并访问 `/api/auth/session` 触发 bootstrap，用管理员登录验证后再 `wrangler secret delete`；否则初始化表单会暴露在公网，可能被扫描器抢占。
+- **真实送达要验证到"消息"层**：渠道测试返回 `ok: true` 只证明请求成功；本次用 ntfy 随机主题，再用 `https://ntfy.sh/<topic>/json?poll=1` 实际拉到测试消息才确认端到端送达。渠道测试本身不写 `delivery_logs`，只有调度期发送才写投递日志。
+- **生产 Cron 只有整点自然触发；临时改 cron 有传播延迟**：Cloudflare 没有公开的手动触发生产 Cron API；`wrangler dev --test-scheduled` 只能验证本地/开发路径。本次把生产 trigger 临时改为 `* * * * *`（PUT 成功）后，约 4 分钟才出现首次运行；恢复 `0 * * * *` 后旧配置仍继续传播到约 15:48Z（共 12 次运行，随后确认停止）。好处是实地验证了 `scheduled → D1 → ntfy` 的超时/429 重试与“成功后写去重键”行为（第 4 次成功，之后全部 deduped）；代价是需清理测试日志并等待收敛。想快速验证逻辑用本地；生产确认可等自然整点，或接受临时提前触发的清理成本。
+- **HTTP → HTTPS 是 zone 级开关**：Worker 发的 HSTS 只出现在 HTTPS 响应里，首次访问仍可能走 HTTP。在 Dashboard → SSL/TLS → Edge Certificates 打开 Always Use HTTPS（本次开启后几秒生效，HTTP 返回 301）；改完等几秒再验证，别把传播延迟当成配置失败。
+- **Cloudflare 默认注入的 Web Analytics 会撞上严格 CSP**：免费 zone 可能默认开启 Web Analytics 自动注入，边缘在 HTML 里插入 `static.cloudflareinsights.com/beacon.min.js`，被本项目的 `script-src 'self'` 拦截（页面功能正常，但控制台报 CSP 错误、请求失败）。部署后用无头/真实浏览器检查 console 可发现；本项目选择在 Web Analytics → Manage site 把 RUM 设为 **Disable**，而不是放宽 CSP。
+- **仓库占位 ID 与手动部署**：`database_id` 保持占位让 CI 注入；本地手动部署要在工作区临时写入真实 ID，部署后还原占位再提交。不要为了"以后方便"把真实 DB ID 提交进仓库，否则部署 workflow 的占位校验会拒绝运行。
+
 ## 5. 防复发检查清单
 
 ### 安全改动
@@ -347,6 +359,14 @@ E2E 用例 C 的偶发失败最终定位到两个真实产品问题（焦点抢�
 - [ ] CI 是否保持最小权限、无 Secrets 泄露、全部 action 固定 SHA、runner 固定版本；是否跑 `npm run audit:prod`（生产依赖 0 漏洞），dev-only 公告是否在文档与 ROADMAP 中说明？
 - [ ] 测试数量变化是否同步 README / development / CHANGELOG / badge（以 README 与 development 为基准，避免多处硬编码）？
 - [ ] 新增错误码/限制是否同步前端错误映射、i18n 与 API 文档？
+
+### 部署与运维
+
+- [ ] 绑定自定义域名前是否清理了目标主机名上冲突的 A/AAAA/CNAME？`routes` / `workers_dev` 是否明确，部署输出是否列出预期入口？
+- [ ] 生产 Edge：Always Use HTTPS、TLS 版本、HSTS/CSP 等是否用 `curl` 实际验证（含 HTTP 301 与 API `no-store`）？
+- [ ] 首次部署是否先设 `BOOTSTRAP_ADMIN_PASSWORD` 并在初始化后删除？管理员凭据是否只在本地忽略文件/密码管理器？
+- [ ] 是否等过一次真实整点 Cron，核对 `scheduler_runs`、`delivery_logs` 与渠道实际收件（而非只看测试按钮）？
+- [ ] 验证用的测试订阅、测试渠道、下载的备份文件是否清理？Worker 与 D1 是否无遗留旧记录/旧 CNAME？
 
 ### 文档与流程
 

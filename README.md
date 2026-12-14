@@ -8,6 +8,7 @@
 <p align="center">
   <a href="https://github.com/tortrixx/ST/actions/workflows/ci.yml"><img src="https://github.com/tortrixx/ST/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="https://github.com/tortrixx/ST/releases"><img src="https://img.shields.io/github/v/release/tortrixx/ST?color=111111" alt="Latest release" /></a>
+  <a href="https://742389.xyz"><img src="https://img.shields.io/badge/live-742389.xyz-2ea44f?logo=cloudflare&logoColor=white" alt="Live: 742389.xyz" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-111111.svg" alt="License: MIT" /></a>
   <img src="https://img.shields.io/badge/Node-22-339933?logo=nodedotjs&logoColor=white" alt="Node 22" />
   <img src="https://img.shields.io/badge/React-19-61dafb?logo=react&logoColor=111111" alt="React 19" />
@@ -22,6 +23,8 @@
 
 > **个人 / 轻量自托管**的订阅追踪与到期提醒工具：React 19 + Vite 6 前端，Hono 4 + Cloudflare Worker 后端，数据存 Cloudflare D1；整站 = **一个 Worker + 每小时 Cron**，个人使用通常落在免费额度内。
 > 基于 [`wangwangit/SubsTracker`](https://github.com/wangwangit/SubsTracker)（v3）重新设计与实现；**数据结构与 v3 不兼容**，无自动导入工具。
+>
+> **线上实例**：<https://742389.xyz>（Cloudflare Worker `substracker` + D1 `substracker-db`，2026-12-14 部署；备用入口 <https://substracker.szn624334.workers.dev>）。
 
 ![订阅总览（中文）](docs/assets/overview-zh.png)
 
@@ -78,14 +81,16 @@ npm run dev                 # 5. 另开终端：Vite → http://localhost:5173
 
 **部署到 Cloudflare**（一个 Worker + 一个 D1；免费计划通常够用）：
 
+前置：`npx wrangler login`（浏览器 OAuth）或设置 `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID`。`wrangler.toml` 已包含自定义域名 `742389.xyz` 与 `workers_dev = true`；部署到自己的域名时修改 `routes`，并先删除该主机名上冲突的 A/AAAA/CNAME 记录。
+
 ```bash
 npx wrangler d1 create substracker-db    # 把输出的 database_id 填入 wrangler.toml
 npx wrangler d1 migrations apply substracker-db --remote
 npm run build
-npx wrangler deploy                      # 静态资源 + API + 每小时 Cron 一起上线
+npx wrangler deploy                      # 静态资源 + API + 每小时 Cron + 自定义域名一起上线
 ```
 
-也可以走 `Actions → Deploy (manual)` 手动工作流（配置 `CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID`、`D1_DATABASE_ID`）。Secrets、备份与重置管理员密码的 Runbook 见 [docs/deployment.md](docs/deployment.md)。
+首次部署完成后立即（在向他人公开站点前）设置 `BOOTSTRAP_ADMIN_PASSWORD` 并访问一次站点完成管理员初始化，随后删除该 secret（具体命令与顺序见部署文档）。也可以走 `Actions → Deploy (manual)` 手动工作流（配置 `CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID`、`D1_DATABASE_ID`；含自定义域名时 Token 还需 `Workers Routes:Edit`）。Secrets、备份、上线验证记录与重置管理员密码的 Runbook 见 [docs/deployment.md](docs/deployment.md)。
 
 ## 常用脚本
 

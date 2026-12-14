@@ -2,6 +2,22 @@
 
 目标形态：**一个 Worker**（静态资源 + `/api` + 每小时 Cron）+ **一个 D1 数据库**。个人使用免费计划即可；不依赖 KV、R2、外部后端或 CDN。
 
+## 本仓库线上实例
+
+当前仓库的生产实例（2026-12-14 手动部署）：
+
+| 项 | 值 |
+|---|---|
+| 线上地址 | <https://742389.xyz>（备用 <https://substracker.szn624334.workers.dev>） |
+| Worker | `substracker`（自定义域名 `742389.xyz`；`workers_dev = true`；Cron `0 * * * *`） |
+| D1 | `substracker-db`（APAC；远程迁移 `0001_init.sql` 已应用；UUID 以 `npx wrangler d1 list` 为准） |
+| 部署方式 | 浏览器 OAuth（`npx wrangler login`）→ 远程迁移 → `npm run build` → `npx wrangler deploy`；**未**使用 GitHub Actions 部署 |
+| 初始化 | 部署后立即设置 `BOOTSTRAP_ADMIN_PASSWORD` 并访问 `/api/auth/session` 触发管理员初始化，随后 `npx wrangler secret delete`；管理员凭据由维护者本地保管，不在仓库中 |
+| 边缘 | 删除冲突的 `CNAME 742389.xyz → lady.ns.cloudflare.com`，由 Worker 自定义域名记录接管；Zone 开启 **Always Use HTTPS**（HTTP 301 → HTTPS）；HSTS/CSP 等由 Worker 响应头提供 |
+| 上线确认 | 见 [上线验证记录](#上线验证记录)；Cron 已注册为 `0 * * * *`，生产 `scheduled` → D1 → ntfy 链路已通过临时提前触发验证（已恢复原计划），首个自然整点运行待观察 |
+
+> 不要将管理员密码、`BOOTSTRAP_ADMIN_PASSWORD`、第三方令牌或渠道密钥提交进仓库；本仓库 `.wrangler/`、`.dev.vars*`、`.env*` 与 `*.local` 均已忽略。首次登录后建议在「设置 → 安全与 API 令牌」修改管理员密码。
+
 ## 部署到 Cloudflare
 
 前置：Cloudflare 账号、Node 22、`npx wrangler login`（或设置 `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` 环境变量）。
@@ -22,11 +38,29 @@ npx wrangler deploy
 
 > 用 GitHub Actions 部署时**不要**手动改 `wrangler.toml`：保持占位 `database_id`，在仓库 Secrets 中配置 `D1_DATABASE_ID`，部署 workflow 会在 runner 上替换（见 [CI/CD](#cicd)）。手动 `wrangler deploy` 才需要把真实 `database_id` 写进 `wrangler.toml`。
 
-部署完成后访问 `https://<worker>.<subdomain>.workers.dev`（或绑定的自定义域名）：
+### 自定义域名与 workers.dev
+
+`wrangler.toml` 顶部已声明本仓库的自定义域名与 workers.dev 回退：
+
+```toml
+workers_dev = true
+
+routes = [
+  { pattern = "742389.xyz", custom_domain = true }
+]
+```
+
+- `custom_domain = true` 让 Wrangler 在部署时自动创建/更新该主机名的 Worker 记录与边缘证书；zone 必须与 Worker 在同一账号且状态为 Active。**先删除目标主机名上冲突的 A/AAAA/CNAME 记录**：本仓库原有一条 `CNAME 742389.xyz → lady.ns.cloudflare.com`，访问返回 `403` / Error 1000 “DNS points to prohibited IP”；删除后重新部署即生成 `Worker` 类型记录。
+- 只声明 `routes` 时 Wrangler 会关闭 workers.dev；显式 `workers_dev = true` 可同时保留 `https://substracker.szn624334.workers.dev`。新建的 workers.dev 路由可能有 1–2 分钟传播窗口，期间返回 `404` / `error code: 1042`，稍后重试即可。
+- 新增、修改或删除 route / 自定义域名需要 API Token 额外具备 `Workers Routes:Edit` 与 `Zone:Read`；只更新 Worker 代码不需要这些权限（见 [Secrets 与环境变量](#secrets-与环境变量) 与 [CI/CD](#cicd)）。
+- 建议在 Dashboard → **SSL/TLS → Edge Certificates** 开启 **Always Use HTTPS**（本仓库已开启）；如需更严格，可再将 Minimum TLS Version 设为 1.2。注意这些是 zone 级配置，不由 Worker 代码管理。
+- **Cloudflare Web Analytics 自动注入与 CSP 冲突**：免费 zone 可能默认在 HTML 中注入 `static.cloudflareinsights.com/beacon.min.js`，会被本项目的 `script-src 'self'` CSP 拦截并在浏览器控制台报错（功能不受影响，但会产生 CSP 违规与失败请求）。本仓库已在 Dashboard → **Web Analytics → 742389.xyz → Manage site** 将 RUM 设为 **Disable**；若确实需要该分析，必须放宽 CSP 的 `script-src` 并同步更新安全说明（不推荐，违背纯自托管/无外部 CDN 的原则）。
+
+部署完成后访问 `https://<worker>.<subdomain>.workers.dev`（需 `workers_dev = true`）或绑定的自定义域名（本仓库为 `https://742389.xyz`）：
 
 1. `curl https://<your-worker>/api/health` 应返回 `{"ok":true}`。
 2. **尽快完成初始化**：首次打开页面创建管理员（若设置了 `BOOTSTRAP_ADMIN_PASSWORD`，则直接登录）。
-   > ⚠️ 首次初始化是**先到先得**的公开端点：若在完成 setup 前就把站点暴露在公网，扫描器可能抢先创建管理员。建议在首次部署前就配置 `BOOTSTRAP_ADMIN_PASSWORD`（或先启用 Cloudflare Access 再打开页面），初始化完成后立即删除该 secret。
+   > ⚠️ 首次初始化是**先到先得**的公开端点：若在完成 setup 前就把站点暴露在公网，扫描器可能抢先创建管理员。建议部署完成后第一时间（在公开分享链接前）`npx wrangler secret put BOOTSTRAP_ADMIN_PASSWORD` 并访问 `/api/auth/session` 触发管理员初始化，随后删除该 secret；或先启用 Cloudflare Access 再打开页面。
 3. 至少配置一个通知渠道并点"测试"确认能收到；之后可按 [guide.md](guide.md) 创建订阅。
 
 `wrangler.toml` 关键项：
@@ -45,7 +79,7 @@ npx wrangler deploy
 |---|---|---|---|
 | `BOOTSTRAP_ADMIN_PASSWORD` | Worker secret（`npx wrangler secret put`）或本地 `.dev.vars` | 否 | 在 setup 完成前预建管理员；设置后初始化表单被跳过，用该密码登录。**必须 8–256 位**，否则忽略并保留初始化表单；初始化完成后不再生效，建议删除 secret |
 | `BOOTSTRAP_ADMIN_USERNAME` | Worker secret 或 `[vars]` | 否 | 预建管理员用户名，默认 `admin`；**≤64 字符**，超长会被忽略 |
-| `CLOUDFLARE_API_TOKEN` | GitHub Actions secret | 自动部署必需 | 部署用 API Token，需 Workers Scripts:Edit 与 D1:Edit 权限 |
+| `CLOUDFLARE_API_TOKEN` | GitHub Actions secret | 自动部署必需 | 部署用 API Token：至少 Workers Scripts:Edit、D1:Edit；`wrangler.toml` 含自定义域名/路由时还需 Workers Routes:Edit 与 Zone:Read |
 | `CLOUDFLARE_ACCOUNT_ID` | GitHub Actions secret | 自动部署必需 | Cloudflare Account ID |
 | `D1_DATABASE_ID` | GitHub Actions secret | 自动部署必需 | 生产 D1 数据库 UUID；workflow 用它替换 `wrangler.toml` 中的占位 `database_id`（必须是合法 UUID，且仓库文件仍含占位值，否则失败退出；不会回显） |
 
@@ -94,7 +128,7 @@ npx wrangler d1 execute substracker-db --remote --command \
 - **`ci.yml`**：触发条件 `pull_request` 以及 push 到 `main`、`feat/**`；`permissions: contents: read`，同分支并发时取消旧运行；**全部 GitHub Actions 固定到 commit SHA**（tag 可移动，SHA 不可）。两个 Node 22 job（固定 `runs-on: ubuntu-24.04`，Playwright 1.57 的 Chromium 依赖包在更新 runner 上可能尚未提供），不需要任何 secrets：
   - `quality`：`npm ci` → `npm run audit:prod`（`npm audit --omit=dev --audit-level=high`，生产依赖必须 0 漏洞）→ `npm run typecheck` → `npm test` → `npm run build`，并上传 `dist/` artifact（保留 7 天）。
   - `e2e`：缓存 Playwright 浏览器 → `npx playwright install --with-deps chromium` → `npm run build` → `CI=true E2E_SKIP_BUILD=1 npm run e2e`（隔离 8788 / `.wrangler/e2e-<port>`，含 CSP/HSTS 等安全响应头断言）；失败时上传 `playwright-report/` 与 `test-results/`（保留 14 天）。
-- **`deploy.yml`**：仅手动 `workflow_dispatch`（**不会**在 push/PR 触发）；`environment: production`（建议配置 required reviewers）；输入 `run_migrations`（默认 `true`）；`checkout`/`setup-node`/`cloudflare/wrangler-action` 均固定到 commit SHA。步骤：checkout → Node 22 → 校验 secrets → 用 `D1_DATABASE_ID` 替换 runner 上的 `wrangler.toml` 占位值 → `npm ci` → typecheck → test → build →（`run_migrations=true` 时）`d1 migrations apply substracker-db --remote` → `wrangler-action` 执行 `deploy`。必需 secrets：`CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID`、`D1_DATABASE_ID`。若关闭 `run_migrations`，请自行确保远程 D1 已迁移。
+- **`deploy.yml`**：仅手动 `workflow_dispatch`（**不会**在 push/PR 触发）；`environment: production`（建议配置 required reviewers）；输入 `run_migrations`（默认 `true`）；`checkout`/`setup-node`/`cloudflare/wrangler-action` 均固定到 commit SHA。步骤：checkout → Node 22 → 校验 secrets → 用 `D1_DATABASE_ID` 替换 runner 上的 `wrangler.toml` 占位值 → `npm ci` → typecheck → test → build →（`run_migrations=true` 时）`d1 migrations apply substracker-db --remote` → `wrangler-action` 执行 `deploy`。必需 secrets：`CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID`、`D1_DATABASE_ID`。若 `wrangler.toml` 含自定义域名/路由，`CLOUDFLARE_API_TOKEN` 还需 `Workers Routes:Edit` 与 `Zone:Read`；若关闭 `run_migrations`，请自行确保远程 D1 已迁移。
 
 PR 模板（含测试、浏览器、i18n、文档、安全检查项）与 Issue 模板在 `.github/`。CI 配置变更时请同步更新本节。
 
@@ -141,10 +175,36 @@ PR 模板（含测试、浏览器、i18n、文档、安全检查项）与 Issue 
 
    Release notes 建议包含：亮点、升级/迁移注意（如 D1 迁移、`npm run build` 步骤变化）、安全修复、验证基线（测试/E2E 数量）与已知限制；完整条目链接 `CHANGELOG.md`。
 4. **部署（如需）**：走 `Actions → Deploy (manual)`，确认 Secrets 与 `D1_DATABASE_ID`；若含迁移，先跑迁移再部署（见上方 CI/CD 与迁移说明）。
-5. **上线冒烟**：`/api/health`、初始化/登录、新建一条测试订阅并续订、渠道测试、导出备份；检查 Worker 日志（`npx wrangler tail`）与活动日志。
+5. **上线冒烟**：`/api/health`、初始化/登录、新建一条测试订阅并续订、渠道测试、导出备份；检查 Worker 日志（`npx wrangler tail`）与活动日志；确认下一整点 Cron 实际运行（`scheduler_runs` 与 `delivery_logs`）并收到通知后，清理测试订阅与测试渠道。
 6. **收尾**：在 `[Unreleased]` 保留空占位、把本次经验沉淀到 [lessons-learned](lessons-learned.md)、更新 [ROADMAP](../ROADMAP.md) 状态与发布链接。
 
 > 本仓库已发布 `v4.0.0`（PR [#1](https://github.com/tortrixx/ST/pull/1)，合并提交 `cc766fd`）。发布前完整验证见 PR 描述与评论；当前 `main` 的 CI 状态以 Actions 为准。
+
+## 上线验证记录
+
+2026-12-14 首次生产部署后的确认（真实 Cloudflare 环境 + 真实浏览器，非本地模拟）：
+
+| 检查 | 结果 |
+|---|---|
+| `GET /api/health` | 自定义域名与 workers.dev 均返回 `200 {"ok":true}`；workers.dev 首次查询遇到约 1–2 分钟传播窗口（返回 `404` / `error code: 1042`），随后恢复 |
+| 页面与资源 | `https://742389.xyz/` 返回 `200 text/html`；`/assets/*` 与 `/theme-init.js` 返回 `200`；SPA 回退路径返回 `200` |
+| 安全响应头 | SPA 带 CSP（`script-src 'self'` 等）、HSTS、`X-Frame-Options: DENY`、`Permissions-Policy`、CORP、`nosniff`、`no-referrer`；API 另带 `Cache-Control: no-store` |
+| HTTP → HTTPS | 开启 Always Use HTTPS 后 `http://742389.xyz/` 返回 `301` → `https://742389.xyz/` |
+| TLS | 自定义域名证书有效（`CN=742389.xyz`，签发方 Google Trust Services WE1） |
+| 未授权访问与初始化保护 | 未登录访问 `/api/subscriptions`、`/api/channels` 返回 `401 UNAUTHORIZED`；已初始化后 `POST /api/auth/setup` 返回 `409 ALREADY_SETUP`；`BOOTSTRAP_ADMIN_PASSWORD` 已删除且 `secret list` 为空，登录会话仍有效 |
+| 真实浏览器登录 | 使用电脑 Chrome 打开线上站点并登录成功；中文为默认界面，EN/中文切换正常；登录后总览显示管理员工作区 |
+| 订阅写入/续订 | 在浏览器新建每月 `CNY 19.90` 测试订阅并点击续订：下次到期日推进到 `2027-01-14`，本月实付与付款记录更新为 `¥19.90`；API 备份可见对应订阅与 `manual` 付款记录 |
+| 通知渠道真实送达 | 配置 ntfy（`ntfy.sh` 随机主题）；表单“发送测试”和保存后的渠道“测试”均返回成功；通过 `https://ntfy.sh/<topic>/json?poll=1` 实际拉到两条 `[SubsTracker] Test Notification` |
+| 备份导出 | 浏览器点击“导出 JSON 备份”成功下载 `substracker-backup-2026-12-14.json`：`version: 4`、1 订阅 / 1 付款 / 11 渠道，默认不含渠道密钥，校验后确认无管理员哈希与 `jwt_secret`；API `/api/backup` 内容一致 |
+| 无头浏览器回归（生产） | Playwright + 本机 Chrome 对线上站点：桌面 1440×900 居中弹窗（宽约 946px，中心偏差 < 25px）、移动 390×844 底部导航且无横向溢出、移动弹窗全屏；EN/中文切换与深色主题正常；控制台错误 0、页面异常 0、失败请求 0 |
+| Web Analytics 与 CSP | 首次访问时 Cloudflare 默认 Web Analytics 自动注入 `static.cloudflareinsights.com/beacon.min.js`，被 `script-src 'self'` 拦截（2 条控制台错误）；在 Web Analytics → Manage site 将 RUM 设为 Disable 后，HTML 不再注入 beacon，重新回归控制台错误归零 |
+| 生产 Cron 链路 | 已注册 `0 * * * *`；临时提前为每分钟触发后（已恢复原计划）实际产生 12 次运行：前 3 次 ntfy 投递失败（1 次 10s 超时、2 次 `ntfy HTTP 429`），15:40:18Z 第 4 次成功；随后 `dedupe` 命中（`matched=1`、`deduped=1`、`sent=0`）。ntfy 实收 `[Overdue] Cron 冒烟测试（确认后删除）`。首个自然整点（2026-12-15 00:00 CST）在收尾前尚未到点 |
+| 验证数据清理 | 2 条测试订阅已删除；ntfy 测试渠道恢复为未启用/空主题；测试备份已从下载目录移除；`delivery_logs`、`scheduler_runs`、`reminder_dedupe`、测试渠道行清空；最终 D1：`subscriptions=0`、`payments=0`、`channels=0`、`logs=0`、`settings=7`，`setupCompleted=true` |
+
+补充说明：
+
+- **Cron 临时触发与恢复**：为不等整点，15:33 UTC 把生产 trigger 临时改为 `* * * * *`，15:35:41Z 恢复为 `0 * * * *`；旧配置在边缘继续传播到约 15:48Z（共 12 次运行）。恢复后 `GET schedules` 与运行日志均确认不再按分钟触发，下一次自然运行是 2026-12-15 00:00 CST（16:00 UTC）。临时运行暴露的真实重试/去重行为（ntfy 超时与 429 后继续重试，成功后才写去重键）已验证与设计一致；验证用日志已清理，证据保存在维护者本地 `.wrangler/deploy-evidence/`。
+- **验证用凭据**：管理员用户名 `admin`，密码由部署时生成的 32 位随机串设置，保存在维护者本地 `.wrangler/deploy-admin.txt`（忽略、600 权限），不在仓库中；首次登录后建议在设置页修改。
 
 ## 可观测性
 
