@@ -386,7 +386,7 @@ export function OverviewPage({
             }
             return {
               title: q
-                ? t('overview.empty.noMatchTitle', { query: escapeHtml(q) })
+                ? t('overview.empty.noMatchTitle', { query: q })
                 : t('overview.empty.filteredTitle'),
               sub: q ? t('overview.empty.noMatchSub') : t('overview.empty.filteredSub'),
               action: `<button type="button" class="st-dt-btn" data-action="clear-filters">${escapeHtml(t('overview.empty.clearFilters'))}</button>`,

@@ -554,37 +554,42 @@ export async function createSubscription(
   return sub;
 }
 
-export async function updateSubscription(db: D1Database, sub: Subscription): Promise<Subscription> {
-  await db
-    .prepare(
-      `UPDATE subscriptions SET
+export async function updateSubscription(
+  db: D1Database,
+  sub: Subscription,
+  expectedUpdatedAt?: string,
+): Promise<Subscription | null> {
+  // Optimistic concurrency: when expectedUpdatedAt is supplied, the update only wins if the row is
+  // still at that revision (null = another writer changed it; caller returns 409 and asks to retry).
+  const sql = `UPDATE subscriptions SET
         name = ?, category = ?, status = ?, renewal_policy = ?, calendar_type = ?,
         interval_value = ?, interval_unit = ?, end_of_month = ?, start_date = ?,
         next_billing_date = ?, amount = ?, currency = ?, reminder_offsets_json = ?,
         overdue_repeat_hours = ?, overdue_acknowledged_at = ?, notes = ?, updated_at = ?
-      WHERE id = ?`,
-    )
-    .bind(
-      sub.name,
-      sub.category,
-      sub.status,
-      sub.renewalPolicy,
-      sub.calendarType,
-      sub.intervalValue,
-      sub.intervalUnit,
-      sub.endOfMonth ? 1 : 0,
-      sub.startDate,
-      sub.nextBillingDate,
-      sub.amount,
-      sub.currency,
-      JSON.stringify(sub.reminderOffsetsDays),
-      sub.overdueRepeatHours,
-      sub.overdueAcknowledgedAt,
-      sub.notes,
-      sub.updatedAt,
-      sub.id,
-    )
-    .run();
+      WHERE id = ?${expectedUpdatedAt !== undefined ? ' AND updated_at = ?' : ''}`;
+  const params: unknown[] = [
+    sub.name,
+    sub.category,
+    sub.status,
+    sub.renewalPolicy,
+    sub.calendarType,
+    sub.intervalValue,
+    sub.intervalUnit,
+    sub.endOfMonth ? 1 : 0,
+    sub.startDate,
+    sub.nextBillingDate,
+    sub.amount,
+    sub.currency,
+    JSON.stringify(sub.reminderOffsetsDays),
+    sub.overdueRepeatHours,
+    sub.overdueAcknowledgedAt,
+    sub.notes,
+    sub.updatedAt,
+    sub.id,
+  ];
+  if (expectedUpdatedAt !== undefined) params.push(expectedUpdatedAt);
+  const res = await db.prepare(sql).bind(...params).run();
+  if (expectedUpdatedAt !== undefined && (res.meta?.changes ?? 0) === 0) return null;
   return sub;
 }
 
@@ -664,6 +669,12 @@ export async function renewSubscriptionInDb(
   const results = await db.batch([updateStmt, insertPaymentStmt]);
 
   if ((results[0]?.meta?.changes ?? 0) === 0) {
+    // Same-millisecond double submit: the losing UPDATE can still see a winner row with our
+    // next_billing_date + updated_at, so its conditional INSERT may fire. Compensate by deleting the
+    // payment id generated for THIS call (unique) before reporting conflict.
+    if ((results[1]?.meta?.changes ?? 0) > 0) {
+      await db.prepare('DELETE FROM payment_records WHERE id = ?').bind(payment.id).run();
+    }
     const current = await getSubscriptionById(db, id);
     if (!current) return { status: 'not_found' };
     if (current.status !== 'active') return { status: 'not_active' };
@@ -716,9 +727,12 @@ export async function applyAutoAdvanceInDb(
     )`,
   );
 
-  const statements = autoPayments.map((draft) =>
-    insertPaymentStmt.bind(
-      crypto.randomUUID(),
+  const paymentIds: string[] = [];
+  const statements = autoPayments.map((draft) => {
+    const paymentId = crypto.randomUUID();
+    paymentIds.push(paymentId);
+    return insertPaymentStmt.bind(
+      paymentId,
       subscriptionId,
       localNoonIsoForYmd(draft.periodStart, timezone),
       draft.amount,
@@ -729,10 +743,20 @@ export async function applyAutoAdvanceInDb(
       subscriptionId,
       nextBillingDate,
       nowIso,
-    ),
-  );
+    );
+  });
   const results = await db.batch([updateStmt, ...statements]);
-  return (results[0]?.meta?.changes ?? 0) > 0;
+  if ((results[0]?.meta?.changes ?? 0) > 0) return true;
+
+  // Losing CAS (same-ms double submission / concurrent writer): remove any auto payments that the
+  // conditional inserts may have created because a winner row matched our date + timestamp.
+  const paymentChanges = results.slice(1).reduce((sum, r) => sum + (r?.meta?.changes ?? 0), 0);
+  if (paymentChanges > 0) {
+    for (const paymentId of paymentIds) {
+      await db.prepare('DELETE FROM payment_records WHERE id = ?').bind(paymentId).run();
+    }
+  }
+  return false;
 }
 
 export async function listPaymentsBySubscription(
@@ -1092,16 +1116,26 @@ export async function getExchangeRatesWithCache(
   }
 
   try {
+    // Fixed trusted upstream, but still harden the outbound call: no redirect following, timeout,
+    // response-size cap and strict key/value validation before caching.
     const res = await fetch('https://api.frankfurter.dev/v1/latest?base=CNY', {
       signal: AbortSignal.timeout(5_000),
+      redirect: 'manual',
+      headers: { Accept: 'application/json' },
     });
-    if (res.ok) {
-      const json = (await res.json()) as { rates?: Record<string, number> };
-      if (json && json.rates && typeof json.rates === 'object') {
+    if (res.status === 200) {
+      const text = await res.text();
+      if (text.length > 262_144) throw new Error('Exchange rate response too large');
+      const json = JSON.parse(text) as { rates?: Record<string, number> };
+      if (json && json.rates && typeof json.rates === 'object' && !Array.isArray(json.rates)) {
         const merged: Record<string, number> = { ...FALLBACK_EXCHANGE_RATES.rates, CNY: 1 };
+        let accepted = 0;
         for (const [k, v] of Object.entries(json.rates)) {
+          if (accepted >= 100) break;
+          if (!/^[A-Za-z]{3}$/.test(k)) continue;
           if (typeof v === 'number' && Number.isFinite(v) && v > 0) {
             merged[k.toUpperCase()] = v;
+            accepted += 1;
           }
         }
         const fetchedAt = now.toISOString();
@@ -1176,6 +1210,14 @@ export async function exportBackupData(
   };
 }
 
+/** Thrown for user-supplied backup validation errors; restore routes map only these to 400. */
+export class BackupValidationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'BackupValidationError';
+  }
+}
+
 function requireBackupString(
   value: unknown,
   label: string,
@@ -1183,30 +1225,30 @@ function requireBackupString(
   maxLength: number,
 ): string {
   if (typeof value !== 'string') {
-    throw new Error(`${label} must be a string`);
+    throw new BackupValidationError(`${label} must be a string`);
   }
   const trimmed = value.trim();
   if (trimmed.length < minLength || trimmed.length > maxLength) {
-    throw new Error(`${label} must be between ${minLength} and ${maxLength} characters`);
+    throw new BackupValidationError(`${label} must be between ${minLength} and ${maxLength} characters`);
   }
   return trimmed;
 }
 
 function validateBackupSettings(raw: unknown): BackupPayload['settings'] {
   if (!isPlainObject(raw)) {
-    throw new Error('Backup settings must be an object');
+    throw new BackupValidationError('Backup settings must be an object');
   }
   const timezoneRaw = raw.timezone;
   if (typeof timezoneRaw !== 'string' || !isValidTimezone(timezoneRaw.trim())) {
-    throw new Error('Invalid timezone in backup settings');
+    throw new BackupValidationError('Invalid timezone in backup settings');
   }
   const currencyRaw = raw.defaultCurrency;
   if (typeof currencyRaw !== 'string') {
-    throw new Error('Invalid defaultCurrency in backup settings');
+    throw new BackupValidationError('Invalid defaultCurrency in backup settings');
   }
   const defaultCurrency = currencyRaw.trim().toUpperCase();
   if (!(SUPPORTED_CURRENCIES as readonly string[]).includes(defaultCurrency)) {
-    throw new Error(`Unsupported defaultCurrency in backup settings: ${currencyRaw}`);
+    throw new BackupValidationError(`Unsupported defaultCurrency in backup settings: ${currencyRaw}`);
   }
   const digestHour = raw.digestHour;
   if (
@@ -1218,7 +1260,7 @@ function validateBackupSettings(raw: unknown): BackupPayload['settings'] {
       digestHour <= 23
     )
   ) {
-    throw new Error('Invalid digestHour in backup settings');
+    throw new BackupValidationError('Invalid digestHour in backup settings');
   }
   return { timezone: timezoneRaw.trim(), digestHour, defaultCurrency };
 }
@@ -1226,11 +1268,11 @@ function validateBackupSettings(raw: unknown): BackupPayload['settings'] {
 function resolveBackupCurrency(value: unknown, label: string, fallback: string): string {
   if (value === undefined || value === '') return fallback;
   if (value === null || typeof value !== 'string') {
-    throw new Error(`${label} must be a currency code string`);
+    throw new BackupValidationError(`${label} must be a currency code string`);
   }
   const code = value.trim().toUpperCase();
   if (!(SUPPORTED_CURRENCIES as readonly string[]).includes(code)) {
-    throw new Error(`Unsupported currency in ${label}: ${value}`);
+    throw new BackupValidationError(`Unsupported currency in ${label}: ${value}`);
   }
   return code;
 }
@@ -1238,7 +1280,7 @@ function resolveBackupCurrency(value: unknown, label: string, fallback: string):
 function resolveBackupAmount(value: unknown, label: string): number | null {
   if (value === undefined || value === null) return null;
   if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
-    throw new Error(`${label} must be a finite non-negative number or null`);
+    throw new BackupValidationError(`${label} must be a finite non-negative number or null`);
   }
   return value;
 }
@@ -1246,25 +1288,28 @@ function resolveBackupAmount(value: unknown, label: string): number | null {
 function resolveOptionalIso(value: unknown, label: string, fallback: string): string {
   if (value === undefined) return fallback;
   if (!isValidIsoTimestamp(value)) {
-    throw new Error(`${label} must be an ISO 8601 timestamp`);
+    throw new BackupValidationError(`${label} must be an ISO 8601 timestamp`);
   }
   return value;
 }
 
 function validateBackupSubscriptions(raw: unknown, defaultCurrency: string, nowIso: string): Subscription[] {
   if (!Array.isArray(raw)) {
-    throw new Error('Backup must include subscriptions and payments arrays');
+    throw new BackupValidationError('Backup must include subscriptions and payments arrays');
   }
   const seenIds = new Set<string>();
   const subscriptions: Subscription[] = [];
 
   for (const item of raw) {
     if (!isPlainObject(item)) {
-      throw new Error('Invalid subscription entry in backup');
+      throw new BackupValidationError('Invalid subscription entry in backup');
     }
     const id = requireBackupString(item.id, 'subscription id', 1, 128);
+    if (!/^[A-Za-z0-9_.:-]+$/.test(id)) {
+      throw new BackupValidationError('subscription id may only contain letters, digits, _ . : -');
+    }
     if (seenIds.has(id)) {
-      throw new Error(`Duplicate subscription id in backup: ${id}`);
+      throw new BackupValidationError(`Duplicate subscription id in backup: ${id}`);
     }
     seenIds.add(id);
 
@@ -1273,10 +1318,10 @@ function validateBackupSubscriptions(raw: unknown, defaultCurrency: string, nowI
     let category = '';
     if (item.category !== undefined) {
       if (typeof item.category !== 'string') {
-        throw new Error(`subscription ${id} category must be a string`);
+        throw new BackupValidationError(`subscription ${id} category must be a string`);
       }
       if (item.category.length > 60) {
-        throw new Error(`subscription ${id} category must be at most 60 characters`);
+        throw new BackupValidationError(`subscription ${id} category must be at most 60 characters`);
       }
       category = item.category;
     }
@@ -1284,19 +1329,19 @@ function validateBackupSubscriptions(raw: unknown, defaultCurrency: string, nowI
     let notes = '';
     if (item.notes !== undefined) {
       if (typeof item.notes !== 'string') {
-        throw new Error(`subscription ${id} notes must be a string`);
+        throw new BackupValidationError(`subscription ${id} notes must be a string`);
       }
-      // New writes are capped at 500, but legacy v4.0.0 backups may contain notes up to 2000
-      // (the old API sliced at 2000); accept those so existing backups remain restorable.
+      // Subscription notes are capped at 2000 everywhere (new writes, edits and restores), matching
+      // the v4.0.0 backup format so legacy notes remain editable after a restore.
       if (item.notes.length > 2000) {
-        throw new Error(`subscription ${id} notes must be at most 2000 characters`);
+        throw new BackupValidationError(`subscription ${id} notes must be at most 2000 characters`);
       }
       notes = item.notes;
     }
 
     const status = item.status;
     if (status !== 'active' && status !== 'paused' && status !== 'canceled') {
-      throw new Error(`Invalid status in backup subscription ${id}`);
+      throw new BackupValidationError(`Invalid status in backup subscription ${id}`);
     }
     const renewalPolicy = item.renewalPolicy;
     if (
@@ -1304,11 +1349,11 @@ function validateBackupSubscriptions(raw: unknown, defaultCurrency: string, nowI
       renewalPolicy !== 'manual_renew' &&
       renewalPolicy !== 'reset_on_pay'
     ) {
-      throw new Error(`Invalid renewalPolicy in backup subscription ${id}`);
+      throw new BackupValidationError(`Invalid renewalPolicy in backup subscription ${id}`);
     }
     const calendarType = item.calendarType;
     if (calendarType !== 'solar' && calendarType !== 'lunar') {
-      throw new Error(`Invalid calendarType in backup subscription ${id}`);
+      throw new BackupValidationError(`Invalid calendarType in backup subscription ${id}`);
     }
     const intervalValue = item.intervalValue;
     if (
@@ -1317,17 +1362,17 @@ function validateBackupSubscriptions(raw: unknown, defaultCurrency: string, nowI
       intervalValue < 1 ||
       intervalValue > 1000
     ) {
-      throw new Error(`Invalid intervalValue in backup subscription ${id}`);
+      throw new BackupValidationError(`Invalid intervalValue in backup subscription ${id}`);
     }
     const intervalUnit = item.intervalUnit;
     if (intervalUnit !== 'day' && intervalUnit !== 'month' && intervalUnit !== 'year') {
-      throw new Error(`Invalid intervalUnit in backup subscription ${id}`);
+      throw new BackupValidationError(`Invalid intervalUnit in backup subscription ${id}`);
     }
 
     let endOfMonthRaw = false;
     if (item.endOfMonth !== undefined) {
       if (typeof item.endOfMonth !== 'boolean') {
-        throw new Error(`subscription ${id} endOfMonth must be a boolean`);
+        throw new BackupValidationError(`subscription ${id} endOfMonth must be a boolean`);
       }
       endOfMonthRaw = item.endOfMonth;
     }
@@ -1337,20 +1382,20 @@ function validateBackupSubscriptions(raw: unknown, defaultCurrency: string, nowI
     let startDate: string | null = null;
     if (item.startDate !== undefined && item.startDate !== null && item.startDate !== '') {
       if (typeof item.startDate !== 'string' || !isValidYmd(item.startDate)) {
-        throw new Error(`Invalid startDate in backup subscription ${id}`);
+        throw new BackupValidationError(`Invalid startDate in backup subscription ${id}`);
       }
       if (!isSupportedDate(item.startDate)) {
-        throw new Error(
+        throw new BackupValidationError(
           `startDate in backup subscription ${id} is outside the supported ${calendarType} date range (1900-2100)`,
         );
       }
       startDate = item.startDate;
     }
     if (typeof item.nextBillingDate !== 'string' || !isValidYmd(item.nextBillingDate)) {
-      throw new Error(`Invalid nextBillingDate in backup subscription ${id}`);
+      throw new BackupValidationError(`Invalid nextBillingDate in backup subscription ${id}`);
     }
     if (!isSupportedDate(item.nextBillingDate)) {
-      throw new Error(
+      throw new BackupValidationError(
         `nextBillingDate in backup subscription ${id} is outside the supported ${calendarType} date range (1900-2100)`,
       );
     }
@@ -1368,7 +1413,7 @@ function validateBackupSubscriptions(raw: unknown, defaultCurrency: string, nowI
       try {
         reminderOffsetsDays = normalizeReminderOffsets(item.reminderOffsetsDays);
       } catch (err) {
-        throw new Error(
+        throw new BackupValidationError(
           `Invalid reminderOffsetsDays in backup subscription ${id}: ${err instanceof Error ? err.message : String(err)}`,
         );
       }
@@ -1379,7 +1424,7 @@ function validateBackupSubscriptions(raw: unknown, defaultCurrency: string, nowI
       try {
         overdueRepeatHours = validateOverdueRepeatHours(item.overdueRepeatHours);
       } catch (err) {
-        throw new Error(
+        throw new BackupValidationError(
           `Invalid overdueRepeatHours in backup subscription ${id}: ${err instanceof Error ? err.message : String(err)}`,
         );
       }
@@ -1392,7 +1437,7 @@ function validateBackupSubscriptions(raw: unknown, defaultCurrency: string, nowI
       item.overdueAcknowledgedAt !== ''
     ) {
       if (!isValidIsoTimestamp(item.overdueAcknowledgedAt)) {
-        throw new Error(`Invalid overdueAcknowledgedAt in backup subscription ${id}`);
+        throw new BackupValidationError(`Invalid overdueAcknowledgedAt in backup subscription ${id}`);
       }
       overdueAcknowledgedAt = item.overdueAcknowledgedAt;
     }
@@ -1441,18 +1486,21 @@ function validateBackupPayments(
   nowIso: string,
 ): PaymentRecord[] {
   if (!Array.isArray(raw)) {
-    throw new Error('Backup must include subscriptions and payments arrays');
+    throw new BackupValidationError('Backup must include subscriptions and payments arrays');
   }
   const seenIds = new Set<string>();
   const payments: PaymentRecord[] = [];
 
   for (const item of raw) {
     if (!isPlainObject(item)) {
-      throw new Error('Invalid payment entry in backup');
+      throw new BackupValidationError('Invalid payment entry in backup');
     }
     const id = requireBackupString(item.id, 'payment id', 1, 128);
+    if (!/^[A-Za-z0-9_.:-]+$/.test(id)) {
+      throw new BackupValidationError('payment id may only contain letters, digits, _ . : -');
+    }
     if (seenIds.has(id)) {
-      throw new Error(`Duplicate payment id in backup: ${id}`);
+      throw new BackupValidationError(`Duplicate payment id in backup: ${id}`);
     }
     seenIds.add(id);
 
@@ -1463,22 +1511,22 @@ function validateBackupPayments(
       128,
     );
     if (!allowedSubIds.has(subscriptionId)) {
-      throw new Error(`Payment ${id} references missing subscription ${subscriptionId}`);
+      throw new BackupValidationError(`Payment ${id} references missing subscription ${subscriptionId}`);
     }
 
     const paidAtRaw = item.paidAt;
     if (!isValidIsoTimestamp(paidAtRaw)) {
-      throw new Error(`Invalid paidAt timestamp in backup payment ${id}`);
+      throw new BackupValidationError(`Invalid paidAt timestamp in backup payment ${id}`);
     }
     if (typeof item.periodStart !== 'string' || !isValidYmd(item.periodStart)) {
-      throw new Error(`Invalid periodStart in backup payment ${id}`);
+      throw new BackupValidationError(`Invalid periodStart in backup payment ${id}`);
     }
     if (typeof item.periodEnd !== 'string' || !isValidYmd(item.periodEnd)) {
-      throw new Error(`Invalid periodEnd in backup payment ${id}`);
+      throw new BackupValidationError(`Invalid periodEnd in backup payment ${id}`);
     }
     const kind = item.kind;
     if (kind !== 'initial' && kind !== 'manual' && kind !== 'auto') {
-      throw new Error(`Invalid payment kind in backup payment ${id}`);
+      throw new BackupValidationError(`Invalid payment kind in backup payment ${id}`);
     }
     const amount = resolveBackupAmount(item.amount, `payment ${id} amount`);
     const currency = resolveBackupCurrency(item.currency, `payment ${id} currency`, defaultCurrency);
@@ -1486,10 +1534,10 @@ function validateBackupPayments(
     let note = '';
     if (item.note !== undefined) {
       if (typeof item.note !== 'string') {
-        throw new Error(`payment ${id} note must be a string`);
+        throw new BackupValidationError(`payment ${id} note must be a string`);
       }
       if (item.note.length > 500) {
-        throw new Error(`payment ${id} note must be at most 500 characters`);
+        throw new BackupValidationError(`payment ${id} note must be at most 500 characters`);
       }
       note = item.note;
     }
@@ -1520,7 +1568,7 @@ async function validateBackupChannels(
 ): Promise<Array<{ id: ChannelId; enabled: boolean; config: Record<string, unknown>; updatedAt: string }>> {
   if (raw === undefined || raw === null) return [];
   if (!Array.isArray(raw)) {
-    throw new Error('Backup channels must be an array');
+    throw new BackupValidationError('Backup channels must be an array');
   }
   const channels: Array<{
     id: ChannelId;
@@ -1528,21 +1576,26 @@ async function validateBackupChannels(
     config: Record<string, unknown>;
     updatedAt: string;
   }> = [];
+  const seenChannelIds = new Set<ChannelId>();
 
   for (const item of raw) {
     if (!isPlainObject(item)) {
-      throw new Error('Invalid channel entry in backup');
+      throw new BackupValidationError('Invalid channel entry in backup');
     }
     const rawId = item.id;
     if (typeof rawId !== 'string' || !isChannelId(rawId)) {
-      throw new Error(`Invalid notification channel id in backup: ${String(rawId)}`);
+      throw new BackupValidationError(`Invalid notification channel id in backup: ${String(rawId)}`);
     }
     const id = rawId;
+    if (seenChannelIds.has(id)) {
+      throw new BackupValidationError(`Duplicate notification channel id in backup: ${id}`);
+    }
+    seenChannelIds.add(id);
 
     let enabled = false;
     if (item.enabled !== undefined) {
       if (typeof item.enabled !== 'boolean') {
-        throw new Error(`channel ${id} enabled must be a boolean`);
+        throw new BackupValidationError(`channel ${id} enabled must be a boolean`);
       }
       enabled = item.enabled;
     }
@@ -1550,7 +1603,7 @@ async function validateBackupChannels(
     let configRaw: Record<string, unknown> = {};
     if (item.config !== undefined) {
       if (!isPlainObject(item.config)) {
-        throw new Error(`channel ${id} config must be an object`);
+        throw new BackupValidationError(`channel ${id} config must be an object`);
       }
       configRaw = item.config;
     }
@@ -1559,7 +1612,7 @@ async function validateBackupChannels(
     // Exported backups include never-configured channels with `updatedAt: null`.
     if (item.updatedAt !== undefined && item.updatedAt !== null && item.updatedAt !== '') {
       if (!isValidIsoTimestamp(item.updatedAt)) {
-        throw new Error(`channel ${id} updatedAt must be an ISO 8601 timestamp`);
+        throw new BackupValidationError(`channel ${id} updatedAt must be an ISO 8601 timestamp`);
       }
       updatedAt = item.updatedAt;
     }
@@ -1570,7 +1623,7 @@ async function validateBackupChannels(
     for (const field of booleanConfigFields(id)) {
       const val = mergedConfig[field];
       if (val !== undefined && typeof val !== 'boolean') {
-        throw new Error(`channel ${id} config.${field} must be a boolean`);
+        throw new BackupValidationError(`channel ${id} config.${field} must be a boolean`);
       }
     }
 
@@ -1597,24 +1650,24 @@ export async function restoreBackupData(
   nowIso = new Date().toISOString(),
 ): Promise<{ subscriptions: number; payments: number; channels: number }> {
   if (!isPlainObject(backup)) {
-    throw new Error('Invalid backup payload');
+    throw new BackupValidationError('Invalid backup payload');
   }
   const raw = backup as unknown as Record<string, unknown>;
 
   if (raw.version !== 4) {
-    throw new Error(`Unsupported backup version: ${String(raw.version)}`);
+    throw new BackupValidationError(`Unsupported backup version: ${String(raw.version)}`);
   }
   if (raw.exportedAt !== undefined && !isValidIsoTimestamp(raw.exportedAt)) {
-    throw new Error('Invalid exportedAt timestamp in backup');
+    throw new BackupValidationError('Invalid exportedAt timestamp in backup');
   }
 
   const settings = validateBackupSettings(raw.settings);
 
   if (!Array.isArray(raw.subscriptions) || !Array.isArray(raw.payments)) {
-    throw new Error('Backup must include subscriptions and payments arrays');
+    throw new BackupValidationError('Backup must include subscriptions and payments arrays');
   }
   if (mode === 'replace' && raw.subscriptions.length === 0 && allowEmpty !== true) {
-    throw new Error('Refusing empty replace restore without allowEmpty=true');
+    throw new BackupValidationError('Refusing empty replace restore without allowEmpty=true');
   }
 
   // Validate subscriptions & payments up front before executing db.batch

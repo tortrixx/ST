@@ -496,6 +496,35 @@ describe('SSRF hardening: IPv6 ranges, DNS-over-HTTPS, redirects, body caps, red
     expect(result.error).toBe('Webhook HTTP 400');
   });
 
+  it('webhook redacts URL path segments and bare header tokens echoed by upstream', async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(
+        new Response('401 path SECRETPATHTOKEN ids T111 B222 auth HEADERSECRET999', { status: 401 }),
+      );
+    const result = await dispatchToChannel(
+      {
+        id: 'webhook',
+        enabled: true,
+        updatedAt: null,
+        config: {
+          url: 'https://hooks.example/services/T111/B222/SECRETPATHTOKEN',
+          method: 'POST',
+          headersJson: '{"Authorization":"Bearer HEADERSECRET999"}',
+        },
+      },
+      { title: 'T', body: 'B' },
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(result.status).toBe('failed');
+    const serialized = JSON.stringify(result);
+    expect(serialized).not.toContain('SECRETPATHTOKEN');
+    expect(serialized).not.toContain('HEADERSECRET999');
+    expect(serialized).not.toContain('T111');
+    expect(result.error).toBe('Webhook HTTP 401');
+    expect(result.responseExcerpt).toContain('[REDACTED]');
+  });
+
   it('webhook template rendering is single-pass and does not re-interpret $& or {{body}} in content', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('ok', { status: 200 }));
     const title = 'Price $& {{body}}';

@@ -236,16 +236,32 @@ export function collectConfigSecrets(
       secrets.push(val.trim());
     }
   }
-  // URL query parameter values (e.g. WeCom `?key=...`) are credential material too: collect them
-  // so responses/errors echoing only the query value still get redacted.
+  // URL query values and path segments (e.g. WeCom `?key=...`, webhook `/hooks/<token>`) are
+  // credential material too: collect them so responses echoing only part of the URL get redacted.
   for (const val of Object.values(rawConfig)) {
     if (typeof val !== 'string') continue;
-    collectUrlQuerySecrets(val, secrets);
+    collectUrlSecrets(val, secrets);
+  }
+  // Webhook custom headers often carry bare tokens ("Authorization: Bearer …"). Collect each header
+  // value plus its token parts (without the auth scheme), since upstreams may echo only the bare token.
+  const headersRaw = rawConfig.headersJson;
+  if (typeof headersRaw === 'string' && headersRaw.trim().startsWith('{')) {
+    collectHeaderJsonSecrets(headersRaw, secrets);
   }
   return secrets;
 }
 
-function collectUrlQuerySecrets(value: string, out: string[]): void {
+const AUTH_SCHEMES = new Set(['bearer', 'basic', 'token', 'apikey', 'api-key', 'digest']);
+
+/** Path segments that plausibly carry credential material (long tokens, ids with digits, mixed case). */
+function looksLikePathSecret(segment: string): boolean {
+  if (segment.length >= 12) return true;
+  if (segment.length >= 4 && /\d/.test(segment)) return true;
+  if (segment.length >= 8 && /[a-z]/.test(segment) && /[A-Z]/.test(segment)) return true;
+  return false;
+}
+
+function collectUrlSecrets(value: string, out: string[]): void {
   const trimmed = value.trim();
   if (!/^https?:\/\//i.test(trimmed)) return;
   try {
@@ -253,8 +269,30 @@ function collectUrlQuerySecrets(value: string, out: string[]): void {
     for (const [, paramValue] of url.searchParams) {
       if (paramValue.trim().length > 0) out.push(paramValue);
     }
+    for (const segment of url.pathname.split('/')) {
+      const decoded = decodeURIComponent(segment);
+      if (looksLikePathSecret(decoded)) out.push(decoded);
+    }
   } catch {
     // Not a parseable URL; treat as plain value elsewhere.
+  }
+}
+
+function collectHeaderJsonSecrets(raw: string, out: string[]): void {
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return;
+    for (const value of Object.values(parsed as Record<string, unknown>)) {
+      if (typeof value !== 'string') continue;
+      const trimmed = value.trim();
+      if (trimmed.length === 0) continue;
+      out.push(trimmed);
+      for (const part of trimmed.split(/\s+/)) {
+        if (part.length >= 4 && !AUTH_SCHEMES.has(part.toLowerCase())) out.push(part);
+      }
+    }
+  } catch {
+    // Invalid headersJson is validated elsewhere; nothing to collect here.
   }
 }
 
@@ -289,6 +327,10 @@ export function redactSecrets(input: string, secrets: readonly string[]): string
           addVariant(paramValue);
           addVariant(encodeURIComponent(paramValue));
         }
+        for (const segment of url.pathname.split('/')) {
+          const decoded = decodeURIComponent(segment);
+          if (looksLikePathSecret(decoded)) addVariant(decoded);
+        }
       } catch {
         // Not a parseable URL.
       }
@@ -303,7 +345,7 @@ export function redactSecrets(input: string, secrets: readonly string[]): string
 
   // Defensive pattern scrubbing for common credential formats in URLs/headers
   out = out.replace(/bot\d{5,}:[A-Za-z0-9_-]{15,}/g, 'bot[REDACTED]');
-  out = out.replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}/gi, '$1[REDACTED]');
+  out = out.replace(/((?:Bearer|Basic|Token|ApiKey|Api-Key)\s+)[A-Za-z0-9._~+/=-]{6,}/gi, '$1[REDACTED]');
   // Redact all URL query parameter values (covers tokens embedded in echoed URLs with arbitrary names)
   out = out.replace(/([?&][^=\s&#"'<>]+=)[^&\s#"'<>]+/g, '$1[REDACTED]');
 

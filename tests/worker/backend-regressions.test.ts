@@ -842,4 +842,91 @@ describe('Backend behavior regressions: scheduler isolation, CAS, re-anchor, pai
     expect(buildSubscriptionNotificationMessage(sub, 0).title).toBe('[Due Today] Overdue Title');
     expect(buildSubscriptionNotificationMessage(sub, 3).title).toBe('[Upcoming] Overdue Title');
   });
+
+  it('BE-08: same-ms double renew/auto-advance cannot insert duplicate payments; PATCH is CAS-protected', async () => {
+    // Same-ms manual renew: second caller loses the CAS but its conditional INSERT would match the
+    // winner's row; compensation removes its payment id so only one payment exists.
+    const db = new MockD1Database();
+    await createSubscription(db, makeSub({ id: 'sub-same-ms', renewalPolicy: 'manual_renew', nextBillingDate: '2026-05-20' }));
+    const now = '2026-05-20T01:00:00.000Z';
+    const makePayment = (id: string) => ({
+      id,
+      subscriptionId: 'sub-same-ms',
+      paidAt: now,
+      amount: 10,
+      currency: 'CNY',
+      kind: 'manual' as const,
+      periodStart: '2026-05-20',
+      periodEnd: '2026-06-20',
+      note: '',
+      createdAt: now,
+    });
+    const first = await renewSubscriptionInDb(db, 'sub-same-ms', '2026-05-20', '2026-06-20', now, makePayment('pay-a'));
+    expect(first.status).toBe('ok');
+    const second = await renewSubscriptionInDb(db, 'sub-same-ms', '2026-05-20', '2026-06-20', now, makePayment('pay-b'));
+    expect(second.status).toBe('conflict');
+    const payments = await listPaymentsBySubscription(db, 'sub-same-ms');
+    expect(payments).toHaveLength(1);
+    expect(payments[0]?.id).toBe('pay-a');
+
+    // Same-ms auto-advance double submission behaves the same way.
+    const autoDb = new MockD1Database();
+    await createSubscription(
+      autoDb,
+      makeSub({ id: 'sub-auto-ms', renewalPolicy: 'auto_advance', nextBillingDate: '2026-05-20' }),
+    );
+    const drafts = [
+      { periodStart: '2026-05-20', periodEnd: '2026-06-20', amount: 10, currency: 'CNY' },
+    ];
+    const won1 = await applyAutoAdvanceInDb(autoDb, 'sub-auto-ms', '2026-05-20', '2026-06-20', now, drafts);
+    const won2 = await applyAutoAdvanceInDb(autoDb, 'sub-auto-ms', '2026-05-20', '2026-06-20', now, drafts);
+    expect(won1).toBe(true);
+    expect(won2).toBe(false);
+    expect(await listPaymentsBySubscription(autoDb, 'sub-auto-ms')).toHaveLength(1);
+
+    // PATCH CAS: a concurrent writer that changes updated_at makes the PATCH return 409 and not
+    // overwrite the other writer's row.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-05-11T01:00:00.000Z'));
+    const patchDb = new MockD1Database();
+    const env: Bindings = { DB: patchDb };
+    const { cookie } = await setupAdmin(env, { timezone: 'Asia/Shanghai', digestHour: 9 });
+    const created = await jsonRequest<{ subscription: { id: string } }>(env, '/api/subscriptions', {
+      method: 'POST',
+      cookie,
+      body: { name: 'Patch CAS', nextBillingDate: '2026-06-01' },
+    });
+    const subId = created.body.subscription.id;
+    const originalPrepare = patchDb.prepare.bind(patchDb);
+    let injected = false;
+    patchDb.prepare = ((query: string) => {
+      const stmt = originalPrepare(query);
+      const normalized = query.replace(/\s+/g, ' ').trim();
+      if (!injected && normalized.startsWith('UPDATE subscriptions SET name = ?')) {
+        injected = true;
+        void originalPrepare("UPDATE subscriptions SET name = ?, updated_at = ? WHERE id = ?")
+          .bind('Other Writer', '2099-01-01T00:00:00.000Z', subId)
+          .run();
+      }
+      return stmt;
+    }) as MockD1Database['prepare'];
+    const patchRes = await jsonRequest<{ code?: string }>(env, `/api/subscriptions/${subId}`, {
+      method: 'PATCH',
+      cookie,
+      body: { name: 'My Rename' },
+    });
+    expect(injected).toBe(true);
+    expect(patchRes.status).toBe(409);
+    expect(patchRes.body.code).toBe('CONFLICT');
+    expect((await getSubscriptionById(patchDb, subId))?.name).toBe('Other Writer');
+
+    // Notes limit is a uniform 2000 for create/edit/restore (legacy-size notes remain editable).
+    const notesRes = await jsonRequest<{ subscription: { notes: string } }>(env, `/api/subscriptions/${subId}`, {
+      method: 'PATCH',
+      cookie,
+      body: { notes: 'n'.repeat(1800) },
+    });
+    expect(notesRes.status).toBe(200);
+    expect(notesRes.body.subscription.notes).toHaveLength(1800);
+  });
 });

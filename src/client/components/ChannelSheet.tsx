@@ -4,7 +4,7 @@ import { ChannelIcon } from '@/client/components/ChannelIcon';
 import { Modal } from '@/client/components/Modal';
 import { useT, type MessageKey } from '@/client/i18n';
 import { formatChannelLabel } from '@/client/lib/channel-labels';
-import { getErrorMessage } from '@/client/lib/errors';
+import { describeChannelFailure, getErrorMessage } from '@/client/lib/errors';
 import type { ChannelId } from '@/domain/types';
 import { Badge } from '@/components/fabricui/badge';
 import { Button } from '@/components/fabricui/button';
@@ -335,7 +335,7 @@ export function ChannelSheet({ channel, open, onOpenChange, onSaved }: ChannelSh
           description: res.responseExcerpt || t('channels.test.http2xx'),
         });
       } else {
-        const msg = res.error || res.responseExcerpt || t('channels.test.deliveryFailed');
+        const msg = describeChannelFailure(res.error || res.responseExcerpt || t('channels.test.deliveryFailed'));
         setError(msg);
         toast.error(t('channels.toast.testFailed', { channel: channelName }), { description: msg });
       }
@@ -413,7 +413,11 @@ export function ChannelSheet({ channel, open, onOpenChange, onSaved }: ChannelSh
                 {t('channels.enableDesc')}
               </div>
             </div>
-            <Switch checked={enabled} onCheckedChange={setEnabled} />
+            <Switch
+              checked={enabled}
+              onCheckedChange={setEnabled}
+              aria-label={t('channels.enable', { channel: channelName })}
+            />
           </SwitchRow>
 
           {schema.map((field) => {
@@ -440,6 +444,7 @@ export function ChannelSheet({ channel, open, onOpenChange, onSaved }: ChannelSh
                   <Switch
                     checked={Boolean(val)}
                     onCheckedChange={(checked) => setField(field.key, checked)}
+                    aria-label={fieldLabel}
                   />
                 </SwitchRow>
               );

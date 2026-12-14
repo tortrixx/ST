@@ -14,7 +14,7 @@
   z-index: 30;
   height: 28px;
   padding: 0 9px;
-  display: flex;
+  display: none;
   align-items: center;
   gap: 8px;
   background: var(--fabric-raised);
@@ -25,15 +25,19 @@
   white-space: nowrap;
   pointer-events: none;
   opacity: 0;
+  /* Hidden while closed so a stale position cannot stretch the page after resize (a11y overflow). */
+  visibility: hidden;
   transform: translateY(var(--from, 3px)) scale(0.97);
   transform-origin: var(--origin, 50% 100%);
-  transition: opacity 100ms ease-out, transform 100ms ease-out;
+  transition: opacity 100ms ease-out, transform 100ms ease-out, visibility 0s linear 100ms;
 }
 .tip[data-side="bottom"]:where(.fui-tooltip, .fui-tooltip *) { --from: -3px; --origin: 50% 0%; }
-.tip[data-state="open"]:where(.fui-tooltip, .fui-tooltip *) {
+ .tip[data-state="open"]:where(.fui-tooltip, .fui-tooltip *) {
+  display: flex;
   opacity: 1;
+  visibility: visible;
   transform: none;
-  transition: opacity 150ms var(--fabric-ease-out), transform 150ms var(--fabric-ease-out);
+  transition: opacity 150ms var(--fabric-ease-out), transform 150ms var(--fabric-ease-out), visibility 0s linear 0s;
 }
 /* moving between neighbours while warm: no animation at all */
 .tip[data-instant]:where(.fui-tooltip, .fui-tooltip *) { transition: none; }
@@ -41,10 +45,11 @@
 .tip .keys kbd:where(.fui-tooltip, .fui-tooltip *) { font: inherit; font-size: 12px; }
 .tip .ok:where(.fui-tooltip, .fui-tooltip *) { width: 14px; height: 14px; margin-left: -2px; color: var(--fabric-text); }
 @media (prefers-reduced-motion: reduce) {
-  .tip:where(.fui-tooltip, .fui-tooltip *), .tip[data-state="open"]:where(.fui-tooltip, .fui-tooltip *) { transform: none; transition: opacity 100ms ease-out; }
+  .tip:where(.fui-tooltip, .fui-tooltip *), .tip[data-state="open"]:where(.fui-tooltip, .fui-tooltip *) { transform: none; transition: opacity 100ms ease-out, visibility 0s linear 100ms; }
+  .tip[data-state="open"]:where(.fui-tooltip, .fui-tooltip *) { transition: opacity 100ms ease-out, visibility 0s linear 0s; }
 }
 
 /* light: a tooltip is black with white text (it sits over anything, so it carries its own contrast) */
 [data-theme="light"] .tip:where(.fui-tooltip, .fui-tooltip *) { background: var(--fabric-text); color: var(--fabric-page); box-shadow: none; }
-[data-theme="light"] .tip .keys:where(.fui-tooltip, .fui-tooltip *) { color: rgb(255 255 255 / 0.55); }
+[data-theme="light"] .tip .keys:where(.fui-tooltip, .fui-tooltip *) { color: rgb(255 255 255 / 0.72); }
 [data-theme="light"] .tip .ok:where(.fui-tooltip, .fui-tooltip *) { color: var(--fabric-page); }

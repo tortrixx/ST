@@ -11,6 +11,7 @@ export interface RateLimitRule {
 // Generous thresholds: enough headroom for normal usage and test suites, still enough to blunt
 // password brute-forcing and notification flooding from a single client.
 export const LOGIN_RATE_LIMIT: RateLimitRule = { limit: 60, windowMs: 5 * 60_000 };
+export const SETUP_RATE_LIMIT: RateLimitRule = { limit: 20, windowMs: 5 * 60_000 };
 export const NOTIFY_RATE_LIMIT: RateLimitRule = { limit: 120, windowMs: 60_000 };
 
 const MAX_TRACKED_KEYS = 5_000;

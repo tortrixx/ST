@@ -1,8 +1,13 @@
 import { Hono } from 'hono';
 import type { AppEnv } from '../env';
 import { requireAuth } from '../auth/middleware';
-import { exportBackupData, restoreBackupData, type BackupPayload } from '../db/repositories';
-import { readJsonObject } from '../http';
+import {
+  BackupValidationError,
+  exportBackupData,
+  restoreBackupData,
+  type BackupPayload,
+} from '../db/repositories';
+import { jsonBodyError, readJsonObject } from '../http';
 import { SsrfValidationError } from '../notify/ssrf';
 
 export const backupRoutes = new Hono<AppEnv>();
@@ -18,9 +23,7 @@ backupRoutes.get('/backup', async (c) => {
 
 backupRoutes.post('/restore', async (c) => {
   const parsed = await readJsonObject(c);
-  if (!parsed.ok) {
-    return c.json({ error: parsed.error, code: 'BAD_REQUEST' }, 400);
-  }
+  if (!parsed.ok) return jsonBodyError(c, parsed);
   const body = parsed.body;
 
   const mode = body.mode === 'replace' ? 'replace' : body.mode === 'merge' ? 'merge' : null;
@@ -44,7 +47,15 @@ backupRoutes.post('/restore', async (c) => {
     );
     return c.json({ ok: true, mode, restored });
   } catch (err) {
-    const code = err instanceof SsrfValidationError ? err.code : 'RESTORE_ERROR';
-    return c.json({ error: err instanceof Error ? err.message : String(err), code }, 400);
+    // Only user-input/SSRF validation failures are 400s. Unexpected DB/internal failures are logged
+    // server-side and returned as a generic 500 so SQL/schema details never reach the client.
+    if (err instanceof SsrfValidationError) {
+      return c.json({ error: err.message, code: err.code }, 400);
+    }
+    if (err instanceof BackupValidationError) {
+      return c.json({ error: err.message, code: 'RESTORE_ERROR' }, 400);
+    }
+    console.error('Restore failed unexpectedly:', err);
+    return c.json({ error: 'Restore failed due to an internal error', code: 'INTERNAL_ERROR' }, 500);
   }
 });

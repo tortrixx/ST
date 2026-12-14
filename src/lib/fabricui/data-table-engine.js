@@ -208,14 +208,14 @@ export class DataTable {
     } else if (!view.length) {
       const e = this.o.empty?.(this.query) || { title: t("fabric.table.emptyTitle") };
       this.tbody.innerHTML = `<tr class="dt__empty"><td colspan="${span}"><div class="dt__empty-in">${e.icon || ""}
-        <span class="dt__empty-title">${e.title}</span>${e.sub ? `<span class="dt__empty-sub">${e.sub}</span>` : ""}${e.action || ""}</div></td></tr>`;
+        <span class="dt__empty-title">${esc(e.title ?? "")}</span>${e.sub ? `<span class="dt__empty-sub">${esc(e.sub)}</span>` : ""}${e.action || ""}</div></td></tr>`;
       this.el.querySelector(".dt__clip").removeAttribute("aria-busy");
       // Empty-state actions (e.g. "Clear filters") need the same wiring as row actions.
       this.o.onRender?.(this.tbody);
     } else {
       this.tbody.innerHTML = this.pageRows.map(r => {
         const id = this.o.rowId(r);
-        return `<tr data-id="${id}"${selectable ? ` aria-selected="${this.selected.has(id)}"` : ""}>${
+        return `<tr data-id="${esc(id)}"${selectable ? ` aria-selected="${this.selected.has(id)}"` : ""}>${
           selectable ? `<td class="dt__check">${DataTable.checkbox(t("fabric.table.selectRow", { name: r.name ?? id }))}</td>` : ""}${
           columns.map(c => `<td${c.align ? ` data-align="${c.align}"` : ""}${c.label ? ` data-label="${esc(c.label)}"` : ""}>${c.html(r)}</td>`).join("")}</tr>`;
       }).join("");

@@ -11,8 +11,9 @@
   --fabric-raised-hi: #343434;
   --fabric-preview: #252525;
   --fabric-text: #e0e0e0;
-  --fabric-text-mid: rgb(224 224 224 / 0.6);
-  --fabric-text-dim: rgb(224 224 224 / 0.38);
+  /* WCAG AA: mid ≥6.1:1, dim ≥4.7:1 on page/panel/surface/raised/raised-hi */
+  --fabric-text-mid: rgb(224 224 224 / 0.7);
+  --fabric-text-dim: rgb(224 224 224 / 0.62);
   --fabric-text-faint: rgb(224 224 224 / 0.2);
   --fabric-icon: rgb(224 224 224 / 0.55);
   --fabric-danger: #ff7a7a;
@@ -82,8 +83,9 @@
   --fabric-raised-hi: #e8e8e8;
   --fabric-preview: #f4f4f4;
   --fabric-text: #1e1e1e;
-  --fabric-text-mid: rgb(30 30 30 / 0.55);
-  --fabric-text-dim: rgb(30 30 30 / 0.4);
+  /* WCAG AA: mid ≥5.8:1, dim ≥4.7:1 on white/raised surfaces */
+  --fabric-text-mid: rgb(30 30 30 / 0.72);
+  --fabric-text-dim: rgb(30 30 30 / 0.65);
   --fabric-text-faint: rgb(30 30 30 / 0.2);
   --fabric-icon: rgb(30 30 30 / 0.55);
   --fabric-danger: #e7000b;

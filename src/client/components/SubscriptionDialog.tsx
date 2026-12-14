@@ -1,7 +1,8 @@
 import * as React from 'react';
 import { api, type SubscriptionDto } from '@/client/api/client';
 import { Modal } from '@/client/components/Modal';
-import { getErrorMessage } from '@/client/lib/errors';
+import { describeChannelFailure, getErrorMessage } from '@/client/lib/errors';
+import { formatChannelLabel } from '@/client/lib/channel-labels';
 import {
   CURRENCY_OPTIONS,
   DEFAULT_CATEGORIES,
@@ -299,7 +300,7 @@ export function SubscriptionDialog({
       errs.category = t('sub.error.categoryTooLong');
     }
 
-    if (notes.length > 500) {
+    if (notes.length > 2000) {
       errs.notes = t('sub.error.notesTooLong');
     }
 
@@ -421,7 +422,9 @@ export function SubscriptionDialog({
       const sentRows = res.results.filter((r) => r.status === 'sent');
       const failedRows = res.results.filter((r) => r.status !== 'sent');
       const sent = sentRows.length;
-      const detail = failedRows.map((r) => `${r.channelId}: ${r.error || r.status}`).join(', ');
+      const detail = failedRows
+        .map((r) => `${formatChannelLabel(r.channelId, r.channelId)}: ${describeChannelFailure(r.error || r.status)}`)
+        .join('；');
       if (sent > 0 && failedRows.length === 0) {
         toast.success(t('sub.toast.testSent'), {
           description: t('sub.toast.testSentDesc', { count: sent }),
@@ -504,13 +507,6 @@ export function SubscriptionDialog({
         ? t('sub.desc.loading')
         : undefined;
 
-  const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
-    if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
-      event.preventDefault();
-      if (!saving && !loading) void handleSave();
-    }
-  };
-
   return (
     <Modal
       open={open}
@@ -549,7 +545,7 @@ export function SubscriptionDialog({
           <Skeleton shape="block" height={96} />
         </div>
       ) : (
-        <div className="st-sub-dialog" onKeyDown={handleKeyDown}>
+        <div className="st-sub-dialog">
           {!isNew && loadedSub && (
             <div className="st-sub-quickbar">
               <div className="st-sub-quickbar__status">
@@ -892,7 +888,11 @@ export function SubscriptionDialog({
                             {t('sub.endOfMonth.hint')}
                           </div>
                         </div>
-                        <Switch checked={endOfMonth} onCheckedChange={setEndOfMonth} />
+                        <Switch
+                          checked={endOfMonth}
+                          onCheckedChange={setEndOfMonth}
+                          aria-label={t('sub.endOfMonth.title')}
+                        />
                       </SwitchRow>
                     )}
 
@@ -931,7 +931,7 @@ export function SubscriptionDialog({
                       <Textarea
                         id={notesFieldId}
                         autoGrow
-                        max={500}
+                        max={2000}
                         aria-describedby={notesCountId}
                         value={notes}
                         onChange={(e) => setNotes(e.target.value)}

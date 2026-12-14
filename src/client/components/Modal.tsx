@@ -61,6 +61,7 @@ export function Modal({
   focusKey,
 }: ModalProps) {
   const dialogRef = React.useRef<HTMLDialogElement>(null);
+  const formRef = React.useRef<HTMLFormElement>(null);
   const titleId = React.useId();
   const descId = React.useId();
   const dismissibleRef = React.useRef(dismissible);
@@ -121,6 +122,22 @@ export function Modal({
       dialog.close();
     }
   }, [open, focusInitial]);
+
+  // Ctrl/Cmd+Enter submits from anywhere in the modal (header close button, footer buttons, fields),
+  // matching the footer hint and docs; Escape/backdrop handling stays native.
+  React.useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.key !== 'Enter' || event.defaultPrevented) return;
+      const form = formRef.current;
+      if (!form || !dialogRef.current?.open) return;
+      event.preventDefault();
+      if (typeof form.requestSubmit === 'function') form.requestSubmit();
+      else form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open]);
 
   // Re-attempt initial focus when async content (e.g. an edit form) finishes loading.
   React.useEffect(() => {
@@ -185,7 +202,7 @@ export function Modal({
       onClose={handleNativeClose}
       onClick={handleBackdropClick}
     >
-      <form className="st-modal__panel" onSubmit={handleSubmit} noValidate>
+      <form ref={formRef} className="st-modal__panel" onSubmit={handleSubmit} noValidate>
         <header className="st-modal__head">
           <div className="st-modal__heading">
             <div className="st-modal__title-row">

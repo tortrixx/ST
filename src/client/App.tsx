@@ -62,11 +62,14 @@ function readInitialTheme(): 'dark' | 'light' {
   return 'dark';
 }
 
+const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.platform);
+const MOD_KEY = IS_MAC ? '⌘' : 'Ctrl';
+
 const NAV_ORDER: Array<{ view: AppView; labelKey: 'nav.overview' | 'nav.analytics' | 'nav.logs' | 'nav.settings'; hintKey: 'nav.overviewHint' | 'nav.analyticsHint' | 'nav.logsHint' | 'nav.settingsHint'; key: string }> = [
-  { view: 'overview', labelKey: 'nav.overview', hintKey: 'nav.overviewHint', key: 'G then O' },
-  { view: 'analytics', labelKey: 'nav.analytics', hintKey: 'nav.analyticsHint', key: 'G then A' },
-  { view: 'logs', labelKey: 'nav.logs', hintKey: 'nav.logsHint', key: 'G then L' },
-  { view: 'settings', labelKey: 'nav.settings', hintKey: 'nav.settingsHint', key: 'G then S' },
+  { view: 'overview', labelKey: 'nav.overview', hintKey: 'nav.overviewHint', key: 'O' },
+  { view: 'analytics', labelKey: 'nav.analytics', hintKey: 'nav.analyticsHint', key: 'A' },
+  { view: 'logs', labelKey: 'nav.logs', hintKey: 'nav.logsHint', key: 'L' },
+  { view: 'settings', labelKey: 'nav.settings', hintKey: 'nav.settingsHint', key: 'S' },
 ];
 
 export function App() {
@@ -74,6 +77,7 @@ export function App() {
   const [theme, setTheme] = React.useState<'dark' | 'light'>(readInitialTheme);
   const [session, setSession] = React.useState<AuthSession | null>(null);
   const [sessionLoading, setSessionLoading] = React.useState(true);
+  const [sessionLoadError, setSessionLoadError] = React.useState<string | null>(null);
 
   const [view, setView] = React.useState<AppView>('overview');
   const [dashboard, setDashboard] = React.useState<DashboardDto | null>(null);
@@ -152,6 +156,7 @@ export function App() {
 
   const loadSession = React.useCallback(async () => {
     setSessionLoading(true);
+    setSessionLoadError(null);
     try {
       const s = await api.getSession();
       setSession(s);
@@ -159,9 +164,9 @@ export function App() {
         await refreshData();
       }
     } catch (err) {
-      toast.error(translate('session.verifyFailed'), {
-        description: getErrorMessage(err, 'session.workerUnreachable'),
-      });
+      // Distinguish "server unreachable" from "signed out": keep a retry screen instead of showing
+      // the login form (which would mislead a user who still has a valid session cookie).
+      setSessionLoadError(getErrorMessage(err, 'session.workerUnreachable'));
     } finally {
       setSessionLoading(false);
     }
@@ -377,6 +382,28 @@ export function App() {
               <Skeleton shape="block" height={36} />
             </div>
           </div>
+        ) : sessionLoadError && !authenticated ? (
+          <div className="st-auth-page">
+            <div className="st-auth-card" role="alert">
+              <div className="st-auth-card__head">
+                <div className="st-brand">
+                  <span className="st-brand__mark" aria-hidden="true">ST</span>
+                  <span className="st-brand__title">SubsTracker</span>
+                </div>
+                <LanguageSwitch />
+              </div>
+              <div>
+                <h1 className="st-auth-card__title">{t('session.loadErrorTitle')}</h1>
+                <p className="st-auth-card__desc">{t('session.loadErrorBody')}</p>
+                <p role="status" style={{ fontSize: 12.5, color: 'var(--fabric-text-dim)', margin: '8px 0 16px' }}>
+                  {sessionLoadError}
+                </p>
+                <Button variant="primary" onClick={() => void loadSession()}>
+                  {t('session.retry')}
+                </Button>
+              </div>
+            </div>
+          </div>
         ) : !authenticated ? (
           <AuthGate
             session={session ?? { authenticated: false, setupRequired: false }}
@@ -416,7 +443,7 @@ export function App() {
                           className="st-nav__btn"
                           data-view={item.view}
                           aria-current={active ? 'page' : undefined}
-                          title={`${t(item.hintKey)} · ${item.key}`}
+                          title={`${t(item.hintKey)} · G → ${item.key}`}
                           onClick={() => setView(item.view)}
                         >
                           <NavIcon name={item.view} />
@@ -437,13 +464,13 @@ export function App() {
                     aria-haspopup="dialog"
                     aria-expanded={cmdOpen}
                     aria-label={t('shortcut.openCommand')}
-                    title={`${t('shortcut.openCommand')} (⌘K)`}
+                    title={`${t('shortcut.openCommand')} (${MOD_KEY}K)`}
                     onClick={() => setCmdOpen(true)}
                   >
                     <NavIcon name="search" />
                     <span className="st-cmd-btn__label">{t('app.commandTrigger')}</span>
                     <span className="st-cmd-btn__keys" aria-hidden="true">
-                      <kbd>⌘</kbd>
+                      <kbd>{MOD_KEY}</kbd>
                       <kbd>K</kbd>
                     </span>
                   </button>

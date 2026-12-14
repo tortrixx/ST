@@ -18,6 +18,7 @@ const CODE_MESSAGES: Record<string, MessageKey> = {
   RESTORE_ERROR: 'api.RESTORE_ERROR',
   CSRF_BLOCKED: 'api.CSRF_BLOCKED',
   UNSUPPORTED_MEDIA_TYPE: 'api.UNSUPPORTED_MEDIA_TYPE',
+  PAYLOAD_TOO_LARGE: 'api.PAYLOAD_TOO_LARGE',
 };
 
 /** Chinese translations for the most common server-side validation messages. */
@@ -33,7 +34,11 @@ const VALIDATION_PATTERNS: Array<[RegExp, string]> = [
   [/digestHour must be/i, '每日摘要时间需为 0–23 的整数。'],
   [/Subscription name/i, '订阅名称不能为空，且不超过 120 个字符。'],
   [/category must be at most/i, '分类名称不能超过 60 个字符。'],
-  [/notes must be at most/i, '备注不能超过 500 个字符。'],
+  [/notes must be at most/i, '备注不能超过 2000 个字符。'],
+  [/message must be at most/i, '消息内容不能超过 4000 个字符。'],
+  [/title must be at most/i, '标题不能超过 200 个字符。'],
+  [/channelIds must contain at most/i, '通知渠道数量超出上限。'],
+  [/Request body is too large/i, '备份或请求内容过大（最大 10 MB）。'],
   [/must be a boolean/i, '部分开关参数格式无效，请刷新页面后重试。'],
   [/Invalid status filter/i, '状态筛选条件无效。'],
   [/Invalid status/i, '订阅状态无效。'],
@@ -97,4 +102,30 @@ export function getErrorMessage(err: unknown, fallbackKey: MessageKey = 'api.UNK
 
 export function isUnauthorized(err: unknown): boolean {
   return err instanceof ApiError && err.status === 401;
+}
+
+/**
+ * Localize a raw channel delivery/test failure. English keeps the technical detail (useful for
+ * debugging). Chinese maps common failure classes to clear guidance instead of leaking raw English
+ * adapter messages or upstream excerpts into toasts/modals; full details remain in Activity Logs.
+ */
+export function describeChannelFailure(raw?: string | null): string {
+  const detail = (raw ?? '').trim();
+  if (getLocale() === 'en') return detail || t('channels.test.deliveryFailed');
+  if (!detail) return t('channels.test.deliveryFailed');
+  if (/ssrf|private|loopback|blocked|not allowed|reserved|内网/i.test(detail)) {
+    return '目标地址被安全策略拦截（禁止内网/本地/保留地址）。';
+  }
+  if (/timeout|timed out|abort/i.test(detail)) {
+    return '请求超时，请检查网络或目标地址。';
+  }
+  if (/headers?json|valid json|requires|missing|must be|invalid|not configured|未配置/i.test(detail)) {
+    return '渠道配置不完整或格式无效，请检查必填项、URL 与自定义请求头 JSON。';
+  }
+  if (/fetch failed|network|enotfound|econn|tls|socket/i.test(detail)) {
+    return '无法连接上游服务，请检查网络或目标地址。';
+  }
+  const http = /HTTP\s*(\d{3})/i.exec(detail);
+  if (http) return `上游返回 HTTP ${http[1]}，请检查渠道配置或查看活动日志。`;
+  return '发送失败，请检查渠道配置或查看活动日志。';
 }

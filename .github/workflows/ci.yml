@@ -4,7 +4,7 @@ name: CI
 # Jobs:
 #   quality — typecheck, unit/worker/acceptance tests, production build
 #   e2e     — Playwright browser suite against a real local worker on 127.0.0.1:8788
-#             (fresh local D1 in .wrangler/e2e, built ./dist SPA served by the worker)
+#             (fresh local D1 in .wrangler/e2e-<port>, built ./dist SPA served by the worker)
 # No secrets are required for CI. Permissions are read-only.
 
 on:
@@ -28,16 +28,21 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Set up Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: npm
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Production dependency audit
+        # Runtime dependencies must stay clean (`npm audit --omit=dev` = 0). Dev-only advisories
+        # in wrangler/vitest tooling are tracked in ROADMAP.md and do not gate CI.
+        run: npm run audit:prod
 
       - name: Typecheck
         run: npm run typecheck
@@ -49,7 +54,7 @@ jobs:
         run: npm run build
 
       - name: Upload build output
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: dist
           path: dist/
@@ -62,10 +67,10 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Set up Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: npm
@@ -75,7 +80,7 @@ jobs:
 
       - name: Cache Playwright browsers
         id: playwright-cache
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
@@ -89,7 +94,7 @@ jobs:
         run: npm run build
 
       - name: Run browser E2E
-        # The webServer harness serves the freshly built ./dist and resets .wrangler/e2e.
+        # The webServer harness serves the freshly built ./dist and resets .wrangler/e2e-<port>.
         run: npm run e2e
         env:
           CI: 'true'
@@ -97,7 +102,7 @@ jobs:
 
       - name: Upload Playwright HTML report
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: playwright-report
           path: playwright-report/
@@ -106,7 +111,7 @@ jobs:
 
       - name: Upload Playwright traces, screenshots & videos
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: test-results
           path: test-results/

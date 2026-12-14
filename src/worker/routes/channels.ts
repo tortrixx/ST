@@ -12,7 +12,7 @@ import {
 } from '../notify/channel';
 import { dispatchToChannel } from '../notify/dispatch';
 import { validateExternalUrlAsync } from '../notify/ssrf';
-import { isPlainObject, readJsonObject } from '../http';
+import { isPlainObject, jsonBodyError, readJsonObject } from '../http';
 
 export interface ChannelDto {
   id: ChannelId;
@@ -53,9 +53,7 @@ channelRoutes.put('/:id', async (c) => {
   }
 
   const parsed = await readJsonObject(c);
-  if (!parsed.ok) {
-    return c.json({ error: parsed.error, code: 'BAD_REQUEST' }, 400);
-  }
+  if (!parsed.ok) return jsonBodyError(c, parsed);
   const body = parsed.body;
 
   const existing = await getChannel(c.env.DB, rawId);
@@ -118,9 +116,7 @@ channelRoutes.post('/:id/test', async (c) => {
   let testConfig = existing.config;
 
   const parsed = await readJsonObject(c, { allowEmpty: true });
-  if (!parsed.ok) {
-    return c.json({ error: parsed.error, code: 'BAD_REQUEST' }, 400);
-  }
+  if (!parsed.ok) return jsonBodyError(c, parsed);
   const body = parsed.body;
   if (body.config !== undefined && !isPlainObject(body.config)) {
     return c.json({ error: 'config must be an object', code: 'VALIDATION_ERROR' }, 400);

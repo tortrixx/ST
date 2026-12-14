@@ -58,6 +58,9 @@ export const en = {
   'session.syncFailed': 'Failed to sync workspace',
   'session.workerUnreachable': 'Worker API unreachable',
   'session.expired': 'Your session expired. Please sign in again.',
+  'session.loadErrorTitle': 'Cannot reach the SubsTracker server',
+  'session.loadErrorBody': 'Check that the Worker API is running and your network is available, then retry.',
+  'session.retry': 'Retry',
   'action.signOut': 'Sign out',
   'actions.newSubscription': 'New subscription',
 
@@ -120,6 +123,7 @@ export const en = {
   'api.RESTORE_ERROR': 'The backup file could not be restored. Check its contents and try again.',
   'api.CSRF_BLOCKED': 'The request origin could not be verified. Refresh the page and try again.',
   'api.UNSUPPORTED_MEDIA_TYPE': 'Unsupported request format. Refresh the page and try again.',
+  'api.PAYLOAD_TOO_LARGE': 'The request is too large (max 10 MB).',
   'api.NETWORK': 'Network error. Check your connection and try again.',
   'api.UNKNOWN': 'Something went wrong. Please try again.',
 } as const;
@@ -179,6 +183,9 @@ export const zh: Record<keyof typeof en, string> = {
   'session.syncFailed': '同步工作区失败',
   'session.workerUnreachable': '无法连接 Worker API',
   'session.expired': '登录已过期，请重新登录。',
+  'session.loadErrorTitle': '无法连接 SubsTracker 服务',
+  'session.loadErrorBody': '请确认 Worker API 已启动、网络正常后重试；您的登录状态尚未被清除。',
+  'session.retry': '重试',
   'action.signOut': '退出登录',
   'actions.newSubscription': '新建订阅',
 
@@ -237,6 +244,7 @@ export const zh: Record<keyof typeof en, string> = {
   'api.RESTORE_ERROR': '备份文件无法恢复，请检查文件内容后重试。',
   'api.CSRF_BLOCKED': '请求来源校验失败，请刷新页面后重试。',
   'api.UNSUPPORTED_MEDIA_TYPE': '请求格式不受支持，请刷新页面后重试。',
+  'api.PAYLOAD_TOO_LARGE': '请求内容过大（最大 10 MB）。',
   'api.NETWORK': '网络错误，请检查网络连接后重试。',
   'api.UNKNOWN': '操作失败，请稍后重试。',
 };

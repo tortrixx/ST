@@ -8,16 +8,7 @@
     <meta name="theme-color" content="#111111" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>SubsTracker — Subscription & Renewal Console</title>
-    <script>
-      (function () {
-        try {
-          var saved = localStorage.getItem('substracker_theme');
-          if (saved === 'light' || saved === 'dark') {
-            document.documentElement.setAttribute('data-theme', saved);
-          }
-        } catch (e) {}
-      })();
-    </script>
+    <script src="/theme-init.js"></script>
   </head>
   <body class="fui">
     <div id="root"></div>

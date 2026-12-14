@@ -1,7 +1,15 @@
 import { Hono } from 'hono';
 import type { Context } from 'hono';
 import type { AppEnv } from './env';
-import { applySecurityHeaders, CSRF_BLOCKED, UNSUPPORTED_MEDIA_TYPE } from './http';
+import { isRequestHttps } from './auth/crypto';
+import {
+  applyAssetSecurityHeaders,
+  applySecurityHeaders,
+  CSRF_BLOCKED,
+  isDeclaredBodyTooLarge,
+  PAYLOAD_TOO_LARGE,
+  UNSUPPORTED_MEDIA_TYPE,
+} from './http';
 import { authRoutes } from './routes/auth';
 import { backupRoutes } from './routes/backup';
 import { channelRoutes } from './routes/channels';
@@ -68,6 +76,10 @@ export function createApp(): Hono<AppEnv> {
   });
 
   api.use('*', async (c, next) => {
+    if (isDeclaredBodyTooLarge(c)) {
+      applySecurityHeaders(c);
+      return c.json(PAYLOAD_TOO_LARGE, 413);
+    }
     const blocked = applyApiBoundaryGuards(c);
     if (blocked) return blocked;
     await next();
@@ -88,9 +100,14 @@ export function createApp(): Hono<AppEnv> {
 
   app.route('/api', api);
 
-  app.all('*', (c) => {
+  app.all('*', async (c) => {
     if (c.env.ASSETS) {
-      return c.env.ASSETS.fetch(c.req.raw);
+      const res = await c.env.ASSETS.fetch(c.req.raw);
+      const headers = new Headers(res.headers);
+      applyAssetSecurityHeaders(headers, isRequestHttps(c.req.raw));
+      // 204/304 responses must not carry a body; other statuses stream through unchanged.
+      const body = res.status === 204 || res.status === 304 ? null : res.body;
+      return new Response(body, { status: res.status, statusText: res.statusText, headers });
     }
     return c.notFound();
   });

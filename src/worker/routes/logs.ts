@@ -11,10 +11,10 @@ logRoutes.get('/deliveries', async (c) => {
   const beforeRaw = c.req.query('before');
   const before = beforeRaw && beforeRaw.trim() ? beforeRaw : null;
   const limit = limitRaw ? Number(limitRaw) : 30;
-  if (!Number.isFinite(limit) || limit < 1) {
-    return c.json({ error: 'limit must be a positive integer', code: 'VALIDATION_ERROR' }, 400);
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+    return c.json({ error: 'limit must be an integer between 1 and 100', code: 'VALIDATION_ERROR' }, 400);
   }
-  if (before !== null && !parsePaginationCursor(before)) {
+  if (before !== null && (before.length > 512 || !parsePaginationCursor(before))) {
     return c.json({ error: 'Invalid before cursor', code: 'VALIDATION_ERROR' }, 400);
   }
   const result = await listDeliveryLogs(c.env.DB, { limit: Math.floor(limit), before });
@@ -26,10 +26,10 @@ logRoutes.get('/scheduler', async (c) => {
   const beforeRaw = c.req.query('before');
   const before = beforeRaw && beforeRaw.trim() ? beforeRaw : null;
   const limit = limitRaw ? Number(limitRaw) : 30;
-  if (!Number.isFinite(limit) || limit < 1) {
-    return c.json({ error: 'limit must be a positive integer', code: 'VALIDATION_ERROR' }, 400);
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+    return c.json({ error: 'limit must be an integer between 1 and 100', code: 'VALIDATION_ERROR' }, 400);
   }
-  if (before !== null && !parsePaginationCursor(before)) {
+  if (before !== null && (before.length > 512 || !parsePaginationCursor(before))) {
     return c.json({ error: 'Invalid before cursor', code: 'VALIDATION_ERROR' }, 400);
   }
   const result = await listSchedulerRuns(c.env.DB, { limit: Math.floor(limit), before });

@@ -11,6 +11,7 @@ import {
 } from '../../src/worker/db/repositories';
 import type { Bindings } from '../../src/worker/env';
 import { resetRateLimitsForTests } from '../../src/worker/rate-limit';
+import { CONTENT_SECURITY_POLICY, MAX_JSON_BODY_BYTES } from '../../src/worker/http';
 import { resetTestDnsResolver, usePublicTestDnsResolver } from './dns-fixture';
 import { extractCookiePair, jsonRequest, setupAdmin } from './http-fixture';
 import { MockD1Database } from './mock-d1';
@@ -522,7 +523,7 @@ describe('Backend security regressions: atomic setup, sessions/logout, paginatio
       { name: 'subscription category too long', mutate: (b) => (b.subscriptions[0].category = 'c'.repeat(61)) },
       { name: 'subscription notes non-string', mutate: (b) => (b.subscriptions[0].notes = 5) },
       { name: 'null subscription notes', mutate: (b) => (b.subscriptions[0].notes = null) },
-      // New writes are capped at 500, but restore accepts legacy backups up to the old 2000 limit.
+      // Subscription notes are capped at 2000 everywhere (create/edit/restore).
       { name: 'subscription notes too long', mutate: (b) => (b.subscriptions[0].notes = 'n'.repeat(2001)) },
       { name: 'invalid overdueAcknowledgedAt', mutate: (b) => (b.subscriptions[0].overdueAcknowledgedAt = 'soon') },
       { name: 'invalid subscription createdAt', mutate: (b) => (b.subscriptions[0].createdAt = 'bad') },
@@ -667,7 +668,7 @@ describe('Backend security regressions: atomic setup, sessions/logout, paginatio
     );
     expect(settings.body).toMatchObject({ timezone: 'UTC', defaultCurrency: 'USD' });
 
-    // Legacy v4.0.0 backups may carry notes up to 2000 chars (new writes cap at 500): still restorable.
+    // Backups with notes up to 2000 chars are restorable (uniform 2000 cap for create/edit/restore).
     const legacy = validBackup();
     legacy.subscriptions[0].id = 'sub-legacy-notes';
     legacy.subscriptions[0].name = 'Legacy Notes';
@@ -1076,7 +1077,7 @@ describe('Backend security regressions: atomic setup, sessions/logout, paginatio
     expect(fetchSpy).toHaveBeenCalledTimes(2);
   });
 
-  it('aligns password minimum (8) and subscription field limits: name<=120, category<=60, notes<=500', async () => {
+  it('aligns password minimum (8) and subscription field limits: name<=120, category<=60, notes<=2000', async () => {
     const db = new MockD1Database();
     const env: Bindings = { DB: db };
 
@@ -1100,7 +1101,7 @@ describe('Backend security regressions: atomic setup, sessions/logout, paginatio
       { name: 'name non-string', body: { name: 123, nextBillingDate: '2026-06-01' } },
       { name: 'category too long', body: { name: 'ok', category: 'c'.repeat(61), nextBillingDate: '2026-06-01' } },
       { name: 'category non-string', body: { name: 'ok', category: {}, nextBillingDate: '2026-06-01' } },
-      { name: 'notes too long', body: { name: 'ok', notes: 'n'.repeat(501), nextBillingDate: '2026-06-01' } },
+      { name: 'notes too long', body: { name: 'ok', notes: 'n'.repeat(2001), nextBillingDate: '2026-06-01' } },
       { name: 'notes non-string', body: { name: 'ok', notes: 5, nextBillingDate: '2026-06-01' } },
     ];
     for (const tc of invalidCreate) {
@@ -1122,21 +1123,21 @@ describe('Backend security regressions: atomic setup, sessions/logout, paginatio
       body: {
         name: 'n'.repeat(120),
         category: 'c'.repeat(60),
-        notes: 'z'.repeat(500),
+        notes: 'z'.repeat(2000),
         nextBillingDate: '2026-06-01',
       },
     });
     expect(boundary.status).toBe(201);
     expect(boundary.body.subscription.name).toHaveLength(120);
     expect(boundary.body.subscription.category).toHaveLength(60);
-    expect(boundary.body.subscription.notes).toHaveLength(500);
+    expect(boundary.body.subscription.notes).toHaveLength(2000);
     const subId = boundary.body.subscription.id;
 
     const invalidPatch: Array<{ name: string; body: AnyRecord }> = [
       { name: 'name too long', body: { name: 'n'.repeat(121) } },
       { name: 'category too long', body: { category: 'c'.repeat(61) } },
       { name: 'category non-string', body: { category: 5 } },
-      { name: 'notes too long', body: { notes: 'z'.repeat(501) } },
+      { name: 'notes too long', body: { notes: 'z'.repeat(2001) } },
       { name: 'notes non-string', body: { notes: [] } },
     ];
     for (const tc of invalidPatch) {
@@ -1156,13 +1157,13 @@ describe('Backend security regressions: atomic setup, sessions/logout, paginatio
       {
         method: 'PATCH',
         cookie,
-        body: { name: 'n'.repeat(120), category: 'c'.repeat(60), notes: 'z'.repeat(500) },
+        body: { name: 'n'.repeat(120), category: 'c'.repeat(60), notes: 'z'.repeat(2000) },
       },
     );
     expect(patchBoundary.status).toBe(200);
     expect(patchBoundary.body.subscription.name).toHaveLength(120);
     expect(patchBoundary.body.subscription.category).toHaveLength(60);
-    expect(patchBoundary.body.subscription.notes).toHaveLength(500);
+    expect(patchBoundary.body.subscription.notes).toHaveLength(2000);
 
     // Settings password change: 7 chars rejected (cookie still valid), 8 chars accepted.
     const shortNewPw = await jsonRequest<{ code?: string }>(env, '/api/settings', {
@@ -1369,5 +1370,269 @@ describe('Backend security regressions: atomic setup, sessions/logout, paginatio
     expect(limited.status).toBe(429);
     expect(limited.body.code).toBe('RATE_LIMITED');
     expect(Number(limited.headers.get('retry-after'))).toBeGreaterThan(0);
+  });
+
+  it('hardening: security headers/CSP for SPA assets and API, plus oversized-body 413 guard', async () => {
+    const db = new MockD1Database();
+    const assetFetch = async () =>
+      new Response('<!doctype html><html><body>ok</body></html>', {
+        status: 200,
+        headers: { 'content-type': 'text/html; charset=utf-8' },
+      });
+    const env = { DB: db, ASSETS: { fetch: assetFetch } } as unknown as Bindings;
+
+    const httpsHtml = await app.request('https://subs.example/', {}, env);
+    expect(httpsHtml.status).toBe(200);
+    expect(httpsHtml.headers.get('content-security-policy')).toBe(CONTENT_SECURITY_POLICY);
+    expect(httpsHtml.headers.get('content-security-policy')).not.toContain("'unsafe-eval'");
+    expect(httpsHtml.headers.get('content-security-policy')).toContain("script-src 'self'");
+    expect(httpsHtml.headers.get('x-frame-options')).toBe('DENY');
+    expect(httpsHtml.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(httpsHtml.headers.get('referrer-policy')).toBe('no-referrer');
+    expect(httpsHtml.headers.get('permissions-policy')).toContain('camera=()');
+    expect(httpsHtml.headers.get('strict-transport-security')).toContain('max-age=31536000');
+    expect(httpsHtml.headers.get('cross-origin-resource-policy')).toBe('same-origin');
+
+    // Plain HTTP (local dev) must not send HSTS.
+    const httpHtml = await app.request('http://localhost:8787/', {}, env);
+    expect(httpHtml.headers.get('strict-transport-security')).toBeNull();
+    expect(httpHtml.headers.get('content-security-policy')).toBe(CONTENT_SECURITY_POLICY);
+
+    // API responses carry hardening headers, never CSP-bypassing scripts, and no-store.
+    const health = await app.request('http://localhost/api/health', {}, env);
+    expect(health.status).toBe(200);
+    expect(health.headers.get('x-frame-options')).toBe('DENY');
+    expect(health.headers.get('cache-control')).toBe('no-store');
+
+    // Declared oversized JSON body is rejected with 413 before any parsing.
+    const oversized = await app.request(
+      'http://localhost/api/auth/login',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Content-Length': String(MAX_JSON_BODY_BYTES + 1),
+        },
+        body: '{}',
+      },
+      env,
+    );
+    expect(oversized.status).toBe(413);
+    expect((await oversized.json()) as { code?: string }).toMatchObject({ code: 'PAYLOAD_TOO_LARGE' });
+  });
+
+  it('hardening: setup is throttled pre-setup and rejects already-initialized workspaces before hashing', async () => {
+    const db = new MockD1Database();
+    const env: Bindings = { DB: db };
+
+    // 20 setup attempts per IP / 5 min; invalid bodies still count toward the throttle.
+    for (let i = 0; i < 20; i++) {
+      const res = await jsonRequest(env, '/api/auth/setup', {
+        method: 'POST',
+        headers: { 'CF-Connecting-IP': '203.0.113.90' },
+        body: { username: '', password: '' },
+      });
+      expect(res.status, `setup attempt ${i + 1}`).toBe(400);
+    }
+    const limited = await jsonRequest<{ code?: string }>(env, '/api/auth/setup', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '203.0.113.90' },
+      body: { username: 'admin', password: 'password123' },
+    });
+    expect(limited.status).toBe(429);
+    expect(limited.body.code).toBe('RATE_LIMITED');
+    expect(Number(limited.headers.get('retry-after'))).toBeGreaterThan(0);
+
+    // A different IP can still initialize; after that, setup returns 409 immediately.
+    const ok = await jsonRequest<{ ok: boolean }>(env, '/api/auth/setup', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '203.0.113.91' },
+      body: { username: 'owner', password: 'password123' },
+    });
+    expect(ok.status).toBe(201);
+    const again = await jsonRequest<{ code?: string }>(env, '/api/auth/setup', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '203.0.113.92' },
+      body: { username: 'other', password: 'password123' },
+    });
+    expect(again.status).toBe(409);
+    expect(again.body.code).toBe('ALREADY_SETUP');
+  });
+
+  it('hardening: /api/notify caps title, message and channelIds lengths', async () => {
+    const db = new MockD1Database();
+    const env: Bindings = { DB: db };
+    const { cookie } = await setupAdmin(env);
+    const tokenRes = await jsonRequest<{ token: string }>(env, '/api/settings/third-party-token', {
+      method: 'POST',
+      cookie,
+    });
+    const token = tokenRes.body.token;
+    const notify = (body: AnyRecord) =>
+      jsonRequest<AnyRecord>(env, '/api/notify', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body,
+      });
+
+    const longMessage = await notify({ message: 'm'.repeat(4001) });
+    expect(longMessage.status).toBe(400);
+    expect(longMessage.body.code).toBe('VALIDATION_ERROR');
+
+    const longTitle = await notify({ title: 't'.repeat(201), message: 'ok' });
+    expect(longTitle.status).toBe(400);
+    expect(longTitle.body.code).toBe('VALIDATION_ERROR');
+
+    const manyChannels = await notify({
+      message: 'ok',
+      channelIds: Array.from({ length: 33 }, () => 'telegram'),
+    });
+    expect(manyChannels.status).toBe(400);
+    expect(manyChannels.body.code).toBe('VALIDATION_ERROR');
+  });
+
+  it('hardening: restore rejects unsafe IDs and duplicate channels, hides internal D1 errors, enforces bootstrap policy', async () => {
+    const db = new MockD1Database();
+    const env: Bindings = { DB: db };
+    const { cookie } = await setupAdmin(env);
+    await jsonRequest(env, '/api/subscriptions', {
+      method: 'POST',
+      cookie,
+      body: { name: 'Restore Target', nextBillingDate: '2026-06-01' },
+    });
+    const exportRes = await jsonRequest<AnyRecord>(env, '/api/backup', { cookie });
+    expect(exportRes.status).toBe(200);
+    const base = exportRes.body as AnyRecord;
+
+    // P1: restore must not accept ids that can break out of HTML attributes/templates.
+    const badId = structuredClone(base);
+    (badId.subscriptions as AnyRecord[])[0].id = 'x"><img src=x onerror="window.__xss=1">';
+    const badIdRes = await jsonRequest<{ code?: string; error?: string }>(env, '/api/restore', {
+      method: 'POST',
+      cookie,
+      body: { mode: 'merge', backup: badId },
+    });
+    expect(badIdRes.status).toBe(400);
+    expect(badIdRes.body.code).toBe('RESTORE_ERROR');
+    expect(badIdRes.body.error).toMatch(/subscription id may only contain/i);
+    expect((await jsonRequest<{ items: unknown[] }>(env, '/api/subscriptions', { cookie })).body.items).toHaveLength(1);
+
+    // Duplicate channel ids are rejected instead of silently last-wins / overcounting.
+    const dupChannels = structuredClone(base);
+    const channel = {
+      id: 'telegram',
+      enabled: true,
+      config: { botToken: '123:abc', chatId: '100' },
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    };
+    dupChannels.channels = [channel, { ...channel, enabled: false }];
+    const dupRes = await jsonRequest<{ error?: string }>(env, '/api/restore', {
+      method: 'POST',
+      cookie,
+      body: { mode: 'merge', backup: dupChannels },
+    });
+    expect(dupRes.status).toBe(400);
+    expect(dupRes.body.error).toMatch(/duplicate notification channel/i);
+
+    // Unexpected D1/internal failures must be a generic 500, never a 400 echoing SQL/schema detail.
+    const origBatch = db.batch.bind(db);
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    db.batch = (async () => {
+      throw new Error('D1_ERROR: UNIQUE constraint failed: payment_records.id: SQLITE_CONSTRAINT (internal detail)');
+    }) as MockD1Database['batch'];
+    const internal = await jsonRequest<{ code?: string; error?: string }>(env, '/api/restore', {
+      method: 'POST',
+      cookie,
+      body: { mode: 'merge', backup: base },
+    });
+    db.batch = origBatch;
+    expect(internal.status).toBe(500);
+    expect(internal.body.code).toBe('INTERNAL_ERROR');
+    expect(JSON.stringify(internal.body)).not.toMatch(/D1_ERROR|SQLITE|payment_records|constraint/i);
+    errorSpy.mockRestore();
+
+    // Bootstrap env must obey the same 8–256 / ≤64 policy as the setup form.
+    const weakDb = new MockD1Database();
+    const weakEnv = { DB: weakDb, BOOTSTRAP_ADMIN_PASSWORD: 'short' } as unknown as Bindings;
+    const weakSession = await jsonRequest<{ setupRequired?: boolean }>(weakEnv, '/api/auth/session');
+    expect(weakSession.body.setupRequired).toBe(true);
+    const weakLogin = await jsonRequest(weakEnv, '/api/auth/login', {
+      method: 'POST',
+      body: { username: 'admin', password: 'short' },
+    });
+    expect(weakLogin.status).toBe(409);
+
+    const longUserDb = new MockD1Database();
+    const longUserEnv = {
+      DB: longUserDb,
+      BOOTSTRAP_ADMIN_PASSWORD: 'longenough1',
+      BOOTSTRAP_ADMIN_USERNAME: 'u'.repeat(65),
+    } as unknown as Bindings;
+    const longUserSession = await jsonRequest<{ setupRequired?: boolean }>(longUserEnv, '/api/auth/session');
+    expect(longUserSession.body.setupRequired).toBe(true);
+
+    const goodDb = new MockD1Database();
+    const goodEnv = {
+      DB: goodDb,
+      BOOTSTRAP_ADMIN_PASSWORD: 'longenough1',
+      BOOTSTRAP_ADMIN_USERNAME: 'owner',
+    } as unknown as Bindings;
+    const goodSession = await jsonRequest<{ setupRequired?: boolean; authenticated?: boolean }>(
+      goodEnv,
+      '/api/auth/session',
+    );
+    expect(goodSession.body.setupRequired).toBe(false);
+    expect(goodSession.body.authenticated).toBe(false);
+    const goodLogin = await jsonRequest(goodEnv, '/api/auth/login', {
+      method: 'POST',
+      body: { username: 'owner', password: 'longenough1' },
+    });
+    expect(goodLogin.status).toBe(200);
+  });
+
+  it('hardening: long search queries are UTF-8 truncated for D1 LIKE, log pagination is validated, oversized chunked bodies are 413', async () => {
+    const db = new MockD1Database();
+    const env: Bindings = { DB: db };
+    const { cookie } = await setupAdmin(env);
+    const longName = 'a'.repeat(48);
+    await jsonRequest(env, '/api/subscriptions', {
+      method: 'POST',
+      cookie,
+      body: { name: longName, nextBillingDate: '2026-06-01' },
+    });
+    // 60-byte query > D1's 48-byte LIKE budget is truncated to 48 bytes and still matches.
+    const search = await jsonRequest<{ items: Array<{ name: string }> }>(
+      env,
+      `/api/subscriptions?q=${'a'.repeat(60)}`,
+      { cookie },
+    );
+    expect(search.status).toBe(200);
+    expect(search.body.items).toHaveLength(1);
+
+    // Log pagination: non-integer/out-of-range limits and oversized cursors are 400.
+    for (const qs of ['limit=1.5', 'limit=0', 'limit=101', `before=${'x'.repeat(513)}`]) {
+      const res = await jsonRequest(env, `/api/logs/deliveries?${qs}`, { cookie });
+      expect(res.status, qs).toBe(400);
+    }
+    const okLogs = await jsonRequest(env, '/api/logs/deliveries?limit=100', { cookie });
+    expect(okLogs.status).toBe(200);
+
+    // Byte-accurate body budget: 11 MB ASCII body without Content-Length → 413.
+    const asciiBig = '{"x":"' + 'a'.repeat(11 * 1024 * 1024) + '"}';
+    const asciiRes = await app.request(
+      'http://localhost/api/auth/login',
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: asciiBig },
+      env,
+    );
+    expect(asciiRes.status).toBe(413);
+
+    // 4M CJK chars = 12 MB UTF-8 but only 4M UTF-16 code units: must still be rejected (413).
+    const cjkBig = '{"x":"' + '界'.repeat(4_000_000) + '"}';
+    const cjkRes = await app.request(
+      'http://localhost/api/auth/login',
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: cjkBig },
+      env,
+    );
+    expect(cjkRes.status).toBe(413);
   });
 });

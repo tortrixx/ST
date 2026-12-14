@@ -42,7 +42,7 @@ import {
   renewSubscriptionInDb,
   updateSubscription,
 } from '../db/repositories';
-import { readJsonObject } from '../http';
+import { jsonBodyError, readJsonObject } from '../http';
 import { dispatchNotification } from '../notify/dispatch';
 import { buildSubscriptionNotificationMessage } from '../scheduler';
 
@@ -152,6 +152,18 @@ function parseCurrency(value: unknown, fallback: string): string {
   return code;
 }
 
+function truncateUtf8Bytes(input: string, maxBytes: number): string {
+  let out = '';
+  let bytes = 0;
+  for (const ch of input) {
+    const size = new TextEncoder().encode(ch).length;
+    if (bytes + size > maxBytes) break;
+    out += ch;
+    bytes += size;
+  }
+  return out;
+}
+
 export const subscriptionRoutes = new Hono<AppEnv>();
 subscriptionRoutes.use('*', requireAuth);
 
@@ -159,6 +171,9 @@ subscriptionRoutes.get('/', async (c) => {
   const statusParam = c.req.query('status');
   const categoryParam = c.req.query('category');
   const qParam = c.req.query('q');
+  // D1 caps LIKE patterns at 50 bytes; keep room for the two '%' wildcards and truncate on a UTF-8
+  // code-point boundary instead of letting production D1 reject long searches (local SQLite does not).
+  const q = qParam ? truncateUtf8Bytes(qParam, 48) : qParam;
 
   let statusFilter: SubscriptionStatus | undefined;
   if (statusParam && statusParam !== 'all') {
@@ -174,7 +189,7 @@ subscriptionRoutes.get('/', async (c) => {
     listSubscriptions(c.env.DB, {
       status: statusFilter,
       category: categoryParam,
-      q: qParam,
+      q,
     }),
   ]);
 
@@ -192,9 +207,7 @@ subscriptionRoutes.get('/', async (c) => {
 
 subscriptionRoutes.post('/', async (c) => {
   const parsed = await readJsonObject(c);
-  if (!parsed.ok) {
-    return c.json({ error: parsed.error, code: 'BAD_REQUEST' }, 400);
-  }
+  if (!parsed.ok) return jsonBodyError(c, parsed);
   const body = parsed.body;
 
   const settings = await getAppSettings(c.env.DB);
@@ -305,8 +318,8 @@ subscriptionRoutes.post('/', async (c) => {
     if (typeof body.notes !== 'string') {
       return c.json({ error: 'notes must be a string', code: 'VALIDATION_ERROR' }, 400);
     }
-    if (body.notes.length > 500) {
-      return c.json({ error: 'notes must be at most 500 characters', code: 'VALIDATION_ERROR' }, 400);
+    if (body.notes.length > 2000) {
+      return c.json({ error: 'notes must be at most 2000 characters', code: 'VALIDATION_ERROR' }, 400);
     }
     notes = body.notes;
   }
@@ -374,9 +387,7 @@ subscriptionRoutes.patch('/:id', async (c) => {
   }
 
   const parsed = await readJsonObject(c);
-  if (!parsed.ok) {
-    return c.json({ error: parsed.error, code: 'BAD_REQUEST' }, 400);
-  }
+  if (!parsed.ok) return jsonBodyError(c, parsed);
   const body = parsed.body;
 
   const settings = await getAppSettings(c.env.DB);
@@ -507,8 +518,8 @@ subscriptionRoutes.patch('/:id', async (c) => {
     if (typeof body.notes !== 'string') {
       return c.json({ error: 'notes must be a string', code: 'VALIDATION_ERROR' }, 400);
     }
-    if (body.notes.length > 500) {
-      return c.json({ error: 'notes must be at most 500 characters', code: 'VALIDATION_ERROR' }, 400);
+    if (body.notes.length > 2000) {
+      return c.json({ error: 'notes must be at most 2000 characters', code: 'VALIDATION_ERROR' }, 400);
     }
     notes = body.notes;
   }
@@ -581,7 +592,16 @@ subscriptionRoutes.patch('/:id', async (c) => {
     updatedAt: nowIso,
   };
 
-  await updateSubscription(c.env.DB, updated);
+  const saved = await updateSubscription(c.env.DB, updated, existing.updatedAt);
+  if (!saved) {
+    return c.json(
+      {
+        error: 'Subscription was modified by another request. Refresh and try again.',
+        code: 'CONFLICT',
+      },
+      409,
+    );
+  }
   return c.json({ subscription: toSubscriptionDto(updated, today) });
 });
 
@@ -611,9 +631,7 @@ subscriptionRoutes.post('/:id/renew', async (c) => {
   }
 
   const parsed = await readJsonObject(c, { allowEmpty: true });
-  if (!parsed.ok) {
-    return c.json({ error: parsed.error, code: 'BAD_REQUEST' }, 400);
-  }
+  if (!parsed.ok) return jsonBodyError(c, parsed);
   const body = parsed.body;
 
   const settings = await getAppSettings(c.env.DB);

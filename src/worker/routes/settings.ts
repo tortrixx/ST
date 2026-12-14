@@ -13,7 +13,7 @@ import {
 } from '../auth/crypto';
 import { requireAuth } from '../auth/middleware';
 import { getAppSettings, getRawSettingsMap, upsertSettings } from '../db/repositories';
-import { readJsonObject } from '../http';
+import { jsonBodyError, readJsonObject } from '../http';
 
 export const settingsRoutes = new Hono<AppEnv>();
 settingsRoutes.use('*', requireAuth);
@@ -25,9 +25,7 @@ settingsRoutes.get('/', async (c) => {
 
 settingsRoutes.patch('/', async (c) => {
   const parsed = await readJsonObject(c);
-  if (!parsed.ok) {
-    return c.json({ error: parsed.error, code: 'BAD_REQUEST' }, 400);
-  }
+  if (!parsed.ok) return jsonBodyError(c, parsed);
   const body = parsed.body;
 
   const rawMap = await getRawSettingsMap(c.env.DB);

@@ -261,7 +261,7 @@ test.describe('fresh install', () => {
 
       // Overview empty state on a brand-new workspace.
       await expect(sectionOf(page)).toContainText('No subscriptions yet');
-      await expect(sectionOf(page)).toContainText('Click "New subscription" or press ⌘K');
+      await expect(sectionOf(page)).toContainText('Click "New subscription" or press Ctrl/⌘ K');
       await expect(sectionOf(page).locator('tbody tr[data-id]')).toHaveCount(0);
     } else {
       // Retry path: a previous attempt already created the workspace — sign in instead.
@@ -279,6 +279,29 @@ test.describe('fresh install', () => {
     await waitForData(page);
     sessionCookies = await context.cookies();
     expect(sessionCookies.find((c) => c.name === SESSION_COOKIE)?.value).toBeTruthy();
+
+    // Production asset responses carry the hardened headers (CSP with external-only scripts,
+    // clickjacking protection, no-store on API).
+    const homeRes = await page.request.get('/');
+    expect(homeRes.status()).toBe(200);
+    expect(homeRes.headers()['content-security-policy']).toContain("script-src 'self'");
+    expect(homeRes.headers()['content-security-policy']).not.toContain("'unsafe-eval'");
+    expect(homeRes.headers()['x-frame-options']).toBe('DENY');
+    expect(homeRes.headers()['x-content-type-options']).toBe('nosniff');
+    expect(homeRes.headers()['referrer-policy']).toBe('no-referrer');
+    expect(homeRes.headers()['strict-transport-security']).toBeUndefined(); // local http, not https
+    const apiHealth = await page.request.get('/api/health');
+    expect(apiHealth.headers()['x-frame-options']).toBe('DENY');
+    expect(apiHealth.headers()['cache-control']).toBe('no-store');
+
+    // Worker unreachable on initial load: keep a retry screen instead of showing the login form.
+    await page.route('**/api/auth/session', (route) => route.abort());
+    await page.reload();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Cannot reach the SubsTracker server');
+    await page.unroute('**/api/auth/session');
+    await page.getByRole('button', { name: 'Retry' }).click();
+    await expect(page.getByTestId('new-subscription-btn')).toBeVisible({ timeout: 15_000 });
+    await waitForData(page);
   });
 });
 
@@ -321,6 +344,11 @@ test.describe('authenticated app', () => {
 
     const nameInput = dialog.locator('input[placeholder^="e.g. Cloudflare Pro"]');
     const amountInput = dialog.locator('input[placeholder="Optional"]');
+    // Switches inside the advanced section carry an accessible name.
+    const moreToggle = dialog.getByRole('button', { name: 'Advanced schedule, notes & history' });
+    await moreToggle.click();
+    await expect(dialog.getByRole('switch', { name: 'Pin to end of month' })).toBeVisible();
+    await moreToggle.click();
 
     // Validation 1: empty name.
     await dialog.getByRole('button', { name: 'Create subscription' }).click();
@@ -354,8 +382,9 @@ test.describe('authenticated app', () => {
     await expect(dialog.getByRole('radio', { name: 'Monthly' })).toBeChecked();
     await expect(dialog.getByRole('radio', { name: 'Manual' })).toBeChecked();
 
-    // Submit -> toast, dialog closes, row appears.
-    await dialog.getByRole('button', { name: 'Create subscription' }).click();
+    // Ctrl+Enter submits from anywhere in the modal — even with focus on a footer button.
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).focus();
+    await page.keyboard.press('Control+Enter');
     await expect(dialog).toBeHidden({ timeout: 15_000 });
     await expect(page.locator('.toast__title').filter({ hasText: 'Subscription created' })).toBeVisible();
 
@@ -376,6 +405,26 @@ test.describe('authenticated app', () => {
     expect(created!.intervalUnit).toBe('month');
     expect(created!.renewalPolicy).toBe('manual_renew');
     expect(created!.status).toBe('active');
+
+    // Defense in depth: even a legacy/imported id containing HTML metacharacters is escaped by the
+    // DataTable (no injected image / script handler), and the row still renders safely.
+    await page.route('**/api/subscriptions', async (route) => {
+      const response = await route.fetch();
+      const json = (await response.json()) as { items: Array<Record<string, unknown>> };
+      if (json.items[0]) {
+        json.items[0].id = 'x"><img src=x onerror="window.__xssId=1">';
+        json.items[0].name = '<b>Escaped</b>';
+      }
+      await route.fulfill({ response, json });
+    });
+    await page.reload();
+    await waitForData(page);
+    await expect(page.locator('.dt__table tbody tr').first()).toContainText('<b>Escaped</b>');
+    expect(await page.locator('.dt__table tbody img').count()).toBe(0);
+    expect(await page.evaluate(() => (window as { __xssId?: number }).__xssId)).toBeUndefined();
+    await page.unroute('**/api/subscriptions');
+    await page.reload();
+    await waitForData(page);
   });
 
   test('C. table search/filters/sort, edit, quick renew, payment history, close & delete', async ({
@@ -630,6 +679,25 @@ test.describe('authenticated app', () => {
     expect(await page.evaluate(() => localStorage.getItem('substracker_theme'))).toBe('light');
     await page.getByTestId('theme-toggle').click();
     await expect(html).toHaveAttribute('data-theme', 'dark');
+
+    // A tooltip shown before resizing must be removed from layout once dismissed, so its stale
+    // absolute position cannot widen a narrow viewport.
+    const themeToggle = page.getByTestId('theme-toggle');
+    const tooltip = page.locator('.fui-tooltip').first();
+    await page.mouse.move(8, 8);
+    await page.waitForTimeout(150);
+    await themeToggle.hover();
+    await expect(tooltip).toHaveAttribute('data-state', 'open');
+    await expect(tooltip).toBeVisible();
+    await page.mouse.move(8, 8);
+    await expect(tooltip).toHaveAttribute('data-state', 'closed');
+    await page.waitForTimeout(350);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(350);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+    ).toBeLessThanOrEqual(1);
+    await page.setViewportSize({ width: 1440, height: 900 });
   });
 
   test('E. Analytics/Logs/Settings pages, centered channel dialog, backup export, invalid restore', async ({
@@ -696,6 +764,7 @@ test.describe('authenticated app', () => {
     await expect(channelDialog).toHaveAttribute('open', '');
     await expect(channelDialog).toHaveRole('dialog');
     await expect(channelDialog.locator('.st-modal__title')).toContainText('Configure Webhook');
+    await expect(channelDialog.getByRole('switch', { name: 'Enable Webhook' })).toBeVisible();
 
     // Centered like the subscription modal (not a side sheet).
     const viewport = page.viewportSize()!;
@@ -933,6 +1002,23 @@ test.describe('authenticated app', () => {
       await expect(page.locator('.st-panel__title').filter({ hasText: title })).toBeVisible();
     }
     await expect(page.locator('.st-channel-card').filter({ hasText: 'Telegram 机器人' })).toBeVisible();
+
+    // zh channel surfaces: accessible switch name and localized failure text (no raw English detail).
+    await expect(page.locator('.st-nav [data-view="overview"]')).toHaveAttribute('title', /G → O/);
+    const zhWebhookCard = page.locator('.st-channel-card').filter({ hasText: 'Webhook' });
+    await zhWebhookCard.getByRole('button', { name: '配置' }).click();
+    const zhChannelDialog = page.getByTestId('channel-dialog');
+    await expect(zhChannelDialog).toBeVisible();
+    await expect(zhChannelDialog.getByRole('switch', { name: '启用 Webhook' })).toBeVisible();
+    await zhChannelDialog.locator('input[type="password"]').nth(1).fill('{invalid-json');
+    await zhChannelDialog.getByRole('button', { name: '发送测试' }).click();
+    const zhChannelAlert = zhChannelDialog.getByRole('alert');
+    await expect(zhChannelAlert).toBeVisible({ timeout: 15_000 });
+    await expect(zhChannelAlert).toContainText('渠道配置不完整或格式无效');
+    await expect(zhChannelAlert).not.toContainText(/Webhook requires url|headersJson must be valid JSON object/);
+    await expect(page.locator('.toast__title').filter({ hasText: 'Webhook 测试失败' })).toBeVisible();
+    await zhChannelDialog.getByRole('button', { name: '取消' }).click();
+    await expect(zhChannelDialog).toBeHidden();
     const settingsText = await page.locator('main').innerText();
     for (const english of [
       'General & Preferences',

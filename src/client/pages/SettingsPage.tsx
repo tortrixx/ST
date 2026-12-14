@@ -8,7 +8,7 @@ import { ChannelIcon } from '@/client/components/ChannelIcon';
 import { ChannelSheet } from '@/client/components/ChannelSheet';
 import { t as translate, useT, type MessageKey } from '@/client/i18n';
 import { formatChannelLabel } from '@/client/lib/channel-labels';
-import { getErrorMessage } from '@/client/lib/errors';
+import { describeChannelFailure, getErrorMessage } from '@/client/lib/errors';
 import { COMMON_TIMEZONES, CURRENCY_OPTIONS } from '@/client/lib/format';
 import { Badge } from '@/components/fabricui/badge';
 import { Button } from '@/components/fabricui/button';
@@ -220,7 +220,7 @@ export function SettingsPage({ onSettingsChanged }: SettingsPageProps) {
         });
       } else {
         toast.error(t('settings.toast.channelTestFailed', { channel: channelName }), {
-          description: res.error || res.responseExcerpt || t('settings.toast.failed'),
+          description: describeChannelFailure(res.error || res.responseExcerpt || t('settings.toast.failed')),
         });
       }
     } catch (err) {

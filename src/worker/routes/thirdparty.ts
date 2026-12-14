@@ -4,7 +4,14 @@ import type { AppEnv } from '../env';
 import { constantTimeEqual, sha256Hex } from '../auth/crypto';
 import { ensureBootstrapFromEnv } from '../auth/middleware';
 import { getRawSettingsMap, insertDeliveryLog, listChannels } from '../db/repositories';
-import { getClientIp, readJsonObject } from '../http';
+import {
+  MAX_NOTIFY_CHANNEL_IDS,
+  MAX_NOTIFY_MESSAGE_LENGTH,
+  MAX_NOTIFY_TITLE_LENGTH,
+  getClientIp,
+  jsonBodyError,
+  readJsonObject,
+} from '../http';
 import { isChannelId } from '../notify/channel';
 import { dispatchNotification } from '../notify/dispatch';
 import { NOTIFY_RATE_LIMIT, checkRateLimit } from '../rate-limit';
@@ -45,25 +52,50 @@ thirdPartyRoutes.post('/notify', async (c) => {
   }
 
   const parsed = await readJsonObject(c);
-  if (!parsed.ok) {
-    return c.json({ error: parsed.error, code: 'BAD_REQUEST' }, 400);
-  }
+  if (!parsed.ok) return jsonBodyError(c, parsed);
   const body = parsed.body;
 
   const messageText = typeof body.message === 'string' ? body.message.trim() : '';
   if (!messageText) {
     return c.json({ error: 'message is required', code: 'VALIDATION_ERROR' }, 400);
   }
+  if (messageText.length > MAX_NOTIFY_MESSAGE_LENGTH) {
+    return c.json(
+      {
+        error: `message must be at most ${MAX_NOTIFY_MESSAGE_LENGTH} characters`,
+        code: 'VALIDATION_ERROR',
+      },
+      400,
+    );
+  }
   const title =
     typeof body.title === 'string' && body.title.trim()
       ? body.title.trim()
       : 'SubsTracker Notification';
+  if (title.length > MAX_NOTIFY_TITLE_LENGTH) {
+    return c.json(
+      {
+        error: `title must be at most ${MAX_NOTIFY_TITLE_LENGTH} characters`,
+        code: 'VALIDATION_ERROR',
+      },
+      400,
+    );
+  }
 
   let filterChannelIds: ChannelId[] | undefined;
   if (body.channelIds !== undefined) {
     if (!Array.isArray(body.channelIds)) {
       return c.json(
         { error: 'channelIds must be an array of notification channel ids', code: 'VALIDATION_ERROR' },
+        400,
+      );
+    }
+    if (body.channelIds.length > MAX_NOTIFY_CHANNEL_IDS) {
+      return c.json(
+        {
+          error: `channelIds must contain at most ${MAX_NOTIFY_CHANNEL_IDS} ids`,
+          code: 'VALIDATION_ERROR',
+        },
         400,
       );
     }

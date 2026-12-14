@@ -20,8 +20,8 @@ import {
   isSetupComplete,
   upsertSettings,
 } from '../db/repositories';
-import { getClientIp, readJsonObject } from '../http';
-import { LOGIN_RATE_LIMIT, checkRateLimit } from '../rate-limit';
+import { getClientIp, jsonBodyError, readJsonObject } from '../http';
+import { LOGIN_RATE_LIMIT, SETUP_RATE_LIMIT, checkRateLimit } from '../rate-limit';
 
 export const authRoutes = new Hono<AppEnv>();
 
@@ -42,10 +42,22 @@ authRoutes.get('/session', async (c) => {
 
 authRoutes.post('/setup', async (c) => {
   await ensureBootstrapFromEnv(c.env);
-  const parsed = await readJsonObject(c);
-  if (!parsed.ok) {
-    return c.json({ error: parsed.error, code: 'BAD_REQUEST' }, 400);
+  // Cheap state check first: never spend PBKDF2 work on an already-initialized workspace.
+  const preSetupMap = await getRawSettingsMap(c.env.DB);
+  if (isSetupComplete(preSetupMap)) {
+    return c.json({ error: 'Setup has already been completed', code: 'ALREADY_SETUP' }, 409);
   }
+  // Best-effort throttle for the pre-setup PBKDF2/DB path (20 attempts / 5 min / IP).
+  const setupLimit = checkRateLimit(`setup:${getClientIp(c)}`, SETUP_RATE_LIMIT);
+  if (!setupLimit.allowed) {
+    c.header('Retry-After', String(setupLimit.retryAfterSeconds));
+    return c.json(
+      { error: 'Too many setup attempts. Please try again later.', code: 'RATE_LIMITED' },
+      429,
+    );
+  }
+  const parsed = await readJsonObject(c);
+  if (!parsed.ok) return jsonBodyError(c, parsed);
   const body = parsed.body as {
     username?: unknown;
     password?: unknown;
@@ -130,9 +142,7 @@ authRoutes.post('/login', async (c) => {
   }
   await ensureBootstrapFromEnv(c.env);
   const parsed = await readJsonObject(c);
-  if (!parsed.ok) {
-    return c.json({ error: parsed.error, code: 'BAD_REQUEST' }, 400);
-  }
+  if (!parsed.ok) return jsonBodyError(c, parsed);
   const body = parsed.body as { username?: unknown; password?: unknown };
 
   const map = await getRawSettingsMap(c.env.DB);
