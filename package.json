@@ -3,6 +3,9 @@
   "version": "4.0.0",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "dev": "vite",
     "dev:worker": "wrangler dev --local",
@@ -10,7 +13,12 @@
     "typecheck": "tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.worker.json",
     "test": "vitest run",
     "test:watch": "vitest",
-    "db:migrate:local": "wrangler d1 migrations apply substracker-db --local"
+    "db:migrate:local": "wrangler d1 migrations apply substracker-db --local",
+    "e2e": "playwright test",
+    "e2e:headed": "playwright test --headed",
+    "e2e:report": "playwright show-report",
+    "e2e:server": "node scripts/e2e-server.mjs",
+    "e2e:install": "playwright install --with-deps chromium"
   },
   "dependencies": {
     "hono": "^4.7.4",
@@ -20,6 +28,7 @@
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20250214.0",
+    "@playwright/test": "^1.57.0",
     "@types/react": "^19.0.10",
     "@types/react-dom": "^19.0.4",
     "@vitejs/plugin-react": "^4.3.4",

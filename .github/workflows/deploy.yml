@@ -1,0 +1,129 @@
+name: Deploy (manual)
+
+# Manual-only production deployment — never triggered by push or pull_request.
+# Run it from Actions → "Deploy (manual)" → Run workflow on the branch/tag to ship.
+#
+# Required GitHub secrets (Settings → Secrets and variables → Actions):
+#   CLOUDFLARE_API_TOKEN   Cloudflare API token with Workers Scripts:Edit and D1:Edit
+#                          (plus the account resources needed for the worker).
+#   CLOUDFLARE_ACCOUNT_ID  Cloudflare account id.
+#   D1_DATABASE_ID         Production D1 database UUID. The committed wrangler.toml
+#                          carries a 00000000-… placeholder; this workflow substitutes the
+#                          secret into the runner's copy of wrangler.toml (never echoed)
+#                          before running remote migrations and `wrangler deploy`.
+#                          Find it with: `npx wrangler d1 list` / Cloudflare dashboard → D1.
+#
+# Worker runtime secrets (e.g. BOOTSTRAP_ADMIN_PASSWORD for optional env bootstrap) are
+# NOT managed here — set them once with `npx wrangler secret put <NAME>` or in the
+# Cloudflare dashboard. See docs/deployment.md.
+#
+# Optional GitHub Environment: create "production" with required reviewers so deploys
+# wait for approval before touching the production database/worker.
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_migrations:
+        description: Apply pending D1 migrations to production before deploying
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy worker to Cloudflare
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: production
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Unit, worker & acceptance tests
+        run: npm test
+
+      - name: Build SPA
+        run: npm run build
+
+      - name: Validate required secrets
+        env:
+          CF_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          missing=0
+          if [ -z "${CF_API_TOKEN:-}" ]; then
+            echo "::error::Missing GitHub secret CLOUDFLARE_API_TOKEN (Workers Scripts:Edit + D1:Edit)."
+            missing=1
+          fi
+          if [ -z "${CF_ACCOUNT_ID:-}" ]; then
+            echo "::error::Missing GitHub secret CLOUDFLARE_ACCOUNT_ID."
+            missing=1
+          fi
+          if [ "${missing}" -ne 0 ]; then
+            echo "Add the missing secrets under Settings → Secrets and variables → Actions, then re-run this workflow."
+            exit 1
+          fi
+          echo "Cloudflare API secrets are present."
+
+      - name: Substitute D1 database id into wrangler.toml
+        env:
+          D1_DATABASE_ID: ${{ secrets.D1_DATABASE_ID }}
+        run: |
+          set -euo pipefail
+          if [ -z "${D1_DATABASE_ID:-}" ]; then
+            echo "::error::Missing GitHub secret D1_DATABASE_ID — the production D1 database UUID."
+            echo "The committed wrangler.toml contains a placeholder database_id; set D1_DATABASE_ID (see docs/deployment.md) and re-run."
+            exit 1
+          fi
+          node - <<'NODE'
+          const fs = require('node:fs');
+          const placeholder = '00000000-0000-0000-0000-000000000000';
+          const id = (process.env.D1_DATABASE_ID || '').trim();
+          if (!/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(id)) {
+            console.error('D1_DATABASE_ID is not a valid UUID; refusing to modify wrangler.toml.');
+            process.exit(1);
+          }
+          const file = 'wrangler.toml';
+          const source = fs.readFileSync(file, 'utf8');
+          if (!source.includes(placeholder)) {
+            console.error('wrangler.toml has no placeholder database_id; refusing to overwrite an existing database id.');
+            process.exit(1);
+          }
+          fs.writeFileSync(file, source.replace(placeholder, id));
+          console.log('wrangler.toml database_id set from the D1_DATABASE_ID secret.');
+          NODE
+
+      - name: Apply remote D1 migrations
+        if: ${{ inputs.run_migrations }}
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: d1 migrations apply substracker-db --remote
+
+      - name: Deploy worker + static assets
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: deploy
