@@ -90,7 +90,7 @@ npx wrangler d1 execute substracker-db --remote --command \
 
 两个 GitHub Actions 工作流位于 `.github/workflows/`：
 
-- **`ci.yml`**：触发条件 `pull_request` 以及 push 到 `main`、`feat/**`；`permissions: contents: read`，同分支并发时取消旧运行。两个 Node 22 job，不需要任何 secrets：
+- **`ci.yml`**：触发条件 `pull_request` 以及 push 到 `main`、`feat/**`；`permissions: contents: read`，同分支并发时取消旧运行。两个 Node 22 job（固定 `runs-on: ubuntu-24.04`，Playwright 1.57 的 Chromium 依赖包在更新 runner 上可能尚未提供），不需要任何 secrets：
   - `quality`：`npm ci` → `npm run typecheck` → `npm test` → `npm run build`，并上传 `dist/` artifact（保留 7 天）。
   - `e2e`：缓存 Playwright 浏览器 → `npx playwright install --with-deps chromium` → `npm run build` → `CI=true E2E_SKIP_BUILD=1 npm run e2e`（隔离 8788 / `.wrangler/e2e-<port>`）；失败时上传 `playwright-report/` 与 `test-results/`（保留 14 天）。
 - **`deploy.yml`**：仅手动 `workflow_dispatch`（**不会**在 push/PR 触发）；`environment: production`（建议配置 required reviewers）；输入 `run_migrations`（默认 `true`）。步骤：checkout → Node 22 `npm ci` → typecheck → test → build → 校验 secrets → 用 `D1_DATABASE_ID` 替换 runner 上的 `wrangler.toml` 占位值 →（`run_migrations=true` 时）`d1 migrations apply substracker-db --remote` → `cloudflare/wrangler-action@v3` 执行 `deploy`。必需 secrets：`CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID`、`D1_DATABASE_ID`。若关闭 `run_migrations`，请自行确保远程 D1 已迁移。

@@ -79,9 +79,19 @@ export function Modal({
     onOpenChangeRef.current(false);
   }, []);
 
-  const focusInitial = React.useCallback(() => {
+  const focusInitial = React.useCallback((force = false) => {
     const dialog = dialogRef.current;
     if (!dialog || !dialog.open) return;
+    // When re-running focus after async content loads, never steal focus if the user has already
+    // moved to another control inside the dialog (e.g. scrolled down and focused Delete).
+    const active = document.activeElement;
+    const onFallback =
+      !active ||
+      active === document.body ||
+      active === dialog ||
+      !dialog.contains(active) ||
+      active.classList.contains('st-modal__close');
+    if (!force && !onFallback) return;
     const preferred = initialFocusRef?.current;
     const target =
       preferred && dialog.contains(preferred)
@@ -104,7 +114,7 @@ export function Modal({
         dialog.showModal();
         document.documentElement.classList.add('st-modal-open');
         window.requestAnimationFrame(() => {
-          focusInitial();
+          focusInitial(true);
         });
       }
     } else if (dialog.open) {
@@ -117,7 +127,7 @@ export function Modal({
     if (!open) return;
     const dialog = dialogRef.current;
     if (!dialog?.open) return;
-    const raf = window.requestAnimationFrame(focusInitial);
+    const raf = window.requestAnimationFrame(() => focusInitial(false));
     return () => window.cancelAnimationFrame(raf);
   }, [open, focusKey, focusInitial]);
 
