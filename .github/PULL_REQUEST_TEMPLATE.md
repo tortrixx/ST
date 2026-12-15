@@ -46,6 +46,14 @@
 - [ ] Test counts in docs/development and lessons updated if the baseline changed; README badges/links checked
 - [ ] No stale claims in docs (verified against the code)
 
+## Independent AI review
+
+<!-- For key features, complex refactors, security-sensitive changes, and final delivery. AGY is read-only; do not include secrets. Write N/A and the reason for tiny changes. -->
+
+- [ ] Local `agy` review completed; the prompt included the original requirement, scope and constraints, not the author's conclusions
+- [ ] Findings triaged; confirmed issues fixed with regression tests, rejected findings justified
+- [ ] Re-review completed after key fixes (1–3 rounds total); call count and residual risks recorded
+
 ## Security checklist
 
 - [ ] No secrets, tokens, cookies, `.dev.vars`, real account ids or personal data committed

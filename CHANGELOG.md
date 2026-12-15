@@ -35,6 +35,7 @@
 
 ### Docs
 
+- **DeepSeek + AGY 双模型协作机制**：新增根 [AGENTS.md](AGENTS.md) 与 [docs/agy-review.md](docs/agy-review.md)，约定在关键功能、复杂重构、安全敏感改动和最终交付前，由主 Agent 通过本地只读 `agy -p` 发起独立审查；明确原始需求/审查范围输入、finding 格式、1–3 轮核实修复与复审闭环及质量门禁，并在贡献指南与 PR 模板中接入审查记录。
 - **README 重构为产品首页**：精简为项目头部、产品预览、核心特性、Cloudflare 快速部署、本地开发和文档入口；徽章仅保留 CI、Release、License、Cloudflare；长表格、架构图、安全清单、快捷键与测试指标归口到 docs（README 不再记录测试数量）。
 - README 增加线上实例入口、自定义域名部署前置与初始化提醒；ROADMAP 新增生产实例状态；部署 workflow 的 Token 权限注释与校验提示同步更新。
 - 对齐主题跟随浏览器、默认中文与移动端优化的说明：更新 README、`docs/guide.md`、`docs/architecture.md`、`docs/development.md`、`docs/lessons-learned.md` 与 PR 模板检查项，并重生成 `docs/assets/` 的 6 张界面截图。
