@@ -2,10 +2,10 @@
  * command.css — Command menu (command.js). Moved out of command.html.
  */
 /*
- * Command menu (⌘K). Search, grouped commands, keyboard first. It pops in
- * like the Dialog (cloth-drop.js pop(): a soft scale-up with one wave
- * rippling out from the middle) and fades out quietly. Typing during the
- * pop hands over to the live menu at once, so results never lag.
+ * Command menu (⌘K). Search, grouped commands, keyboard first. This
+ * app-level menu uses the lightweight path (no WebGL canvas) so opening it
+ * never builds a texture or lays out a canvas. Typing always drives the
+ * live menu at once, so results never lag.
  */
 
 kbd:where(.fui-command, .fui-command *) {

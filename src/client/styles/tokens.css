@@ -336,8 +336,13 @@ body {
   min-width: 0;
 }
 
-.fui .acc__item[data-open]:not([data-cloth]) .acc__body {
+.fui .acc__item[data-open] :is(.acc__body, .acc__inner):has(.cal[data-visible], .sel[data-visible], .cb[data-visible]) {
   overflow: visible;
+}
+
+/* A closed calendar must not keep an invisible 363px plate in its ancestor's scroll area. */
+.fui .cal.fui-calendar:not([data-visible]) .cal__body {
+  display: none;
 }
 
 .fui .segmented.fui-tabs {
@@ -406,6 +411,7 @@ body {
   z-index: 71;
   width: min(380px, calc(100vw - 24px));
   margin-left: calc(min(380px, calc(100vw - 24px)) / -2);
+  transform: translateY(-50%);
 }
 
 .fui .drawer.fui-drawer {
@@ -1364,6 +1370,21 @@ dialog.st-modal--lg {
   width: min(960px, calc(100vw - 32px));
 }
 
+/*
+ * The subscription form grows/shrinks as its accordion opens and fields
+ * appear. Anchor its top at the centre point of the tallest allowed dialog,
+ * so the panel expands downwards instead of the whole modal jumping upward.
+ * Phones are full-screen sheets (handled below), so this is desktop-only.
+ */
+@media (min-width: 721px) {
+  dialog.st-modal.st-sub-modal {
+    top: calc((100dvh - min(90dvh, 920px)) / 2);
+    bottom: auto;
+    margin-top: 0;
+    margin-bottom: 0;
+  }
+}
+
 dialog.st-modal::backdrop {
   background: rgb(0 0 0 / 0.58);
   backdrop-filter: blur(3px);
@@ -1474,7 +1495,9 @@ dialog.st-modal[open] {
 
 .st-modal__body {
   padding: 20px 24px 22px;
+  overflow-x: hidden;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   overscroll-behavior: contain;
   flex: 1 1 auto;
   min-height: 0;

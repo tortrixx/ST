@@ -4,8 +4,8 @@
 /*
  * Accordion. Each item is the calendar's trigger + panel pair: a #191919
  * pill question with an edge glow, and an answer panel in #202020 tucked
- * up behind it. Answers drop open as cloth (cloth-drop.js, in-flow, so the
- * items below move with the falling fabric) and collapse plainly.
+ * up behind it. Answers expand in the flow with a cheap CSS grid-row
+ * transition (no WebGL); the questions below move with the content.
  */
 .frame__slot:where(.fui-accordion, .fui-accordion *) { width: 320px; height: 420px; }
 
@@ -47,6 +47,8 @@
 .acc__body:where(.fui-accordion, .fui-accordion *) {
   position: relative;
   z-index: 1;
+  display: grid;
+  grid-template-rows: 0fr;
   margin-top: calc(-1 * var(--fabric-tuck));
   padding-top: var(--fabric-tuck);
   background: var(--fabric-panel);
@@ -54,26 +56,31 @@
   box-shadow: var(--fabric-panel-edge);   /* light: the 1px border; dark: none */
   overflow: hidden;
   visibility: hidden;
+  transition: grid-template-rows 180ms var(--fabric-ease-out), visibility 0s linear 180ms;
 }
-.acc__item[data-visible] .acc__body:where(.fui-accordion, .fui-accordion *) { visibility: visible; }
-.acc__item[data-cloth] .acc__body:where(.fui-accordion, .fui-accordion *) { opacity: 0; }
+.acc__item[data-open] .acc__body:where(.fui-accordion, .fui-accordion *) {
+  grid-template-rows: 1fr;
+  visibility: visible;
+  transition: grid-template-rows 180ms var(--fabric-ease-out), visibility 0s;
+}
 .acc__inner:where(.fui-accordion, .fui-accordion *) {
-  padding: 10px 12px 13px;
+  min-height: 0;
+  overflow: hidden;   /* let the 0fr track really close */
+  padding: 0 12px;
   font-size: 13px;
   line-height: 1.55;
   color: var(--fabric-text-mid);
-  will-change: transform, opacity;
+  transition: padding-top 180ms var(--fabric-ease-out), padding-bottom 180ms var(--fabric-ease-out);
 }
+/* Padding belongs to the open state: in a 0fr grid track it still consumes 23px when closed. */
+.acc__item[data-open] .acc__inner:where(.fui-accordion, .fui-accordion *) { padding-top: 10px; padding-bottom: 13px; }
 .acc__inner p:where(.fui-accordion, .fui-accordion *) { margin: 0; }
 .acc__inner p + p:where(.fui-accordion, .fui-accordion *) { margin-top: 8px; }
-
-/* Cloth stage (tokens.css .cloth) at the answer's top edge: 38px − 15px tuck */
-.acc__cloth:where(.fui-accordion, .fui-accordion *) { top: 23px; }
 
 @media (hover: hover) and (pointer: fine) {
   .acc__item:not([data-open]) .acc__trigger:hover:where(.fui-accordion, .fui-accordion *) { color: var(--fabric-text); }
   .acc__trigger:hover .acc__chevron:where(.fui-accordion, .fui-accordion *) { color: var(--fabric-text); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .acc__trigger:where(.fui-accordion, .fui-accordion *), .acc__chevron:where(.fui-accordion, .fui-accordion *) { transition-duration: 0ms !important; }
+  .acc__trigger:where(.fui-accordion, .fui-accordion *), .acc__chevron:where(.fui-accordion, .fui-accordion *), .acc__body:where(.fui-accordion, .fui-accordion *), .acc__inner:where(.fui-accordion, .fui-accordion *) { transition-duration: 0ms !important; }
 }

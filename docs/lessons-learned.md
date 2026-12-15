@@ -267,6 +267,18 @@
 
 **规则**：凡是在滚动容器内的浮层动画，都应检查打开期间容器的 `scrollHeight` / clientWidth 是否变化；不要靠裁切或 `scrollbar-gutter: stable` 掩盖溢出，去掉造成溢出的那一层。下拉优先轻量 CSS 过渡；日历已走过同样的修复。移动端邮件要同时增大字号并允许 600px 容器在窄屏为 100% 宽，不能只缩小留白。
 
+### 2.11 修共享动画只改一个控件，用户会在第二个控件上再次遇到
+
+**现象**：Select/Combobox 退出 WebGL 后，用户点击新建订阅的「高级日程、备注与历史」仍明显卡顿、弹窗出现横竖滚动条和位置跳动。AGY 独立复测又发现：关闭态的 DatePicker 在展开的手风琴里留下 217px 幽灵滚动区；设置页先选「全部替换」再选文件后，确认 Dialog 焦点掉到 `BODY`、Escape 失效且垂直偏心 10px；390px 日志页的 Tabs 把表格整张撑出卡片（566px 宽），右侧列被裁切而无法滚动；Tabs 自身切换仍有大尺寸 WebGL 布帘。
+
+**根因**：上次只改了两处已知实现，没有盘点同一原语的所有活跃调用。手风琴仍是全尺寸 `ClothDrop`（canvas 以内容再加 160px 绘制，并逐帧写高度、读 `getBoundingClientRect`）；`visibility:hidden` 的 DatePicker 仍占布局，在 `.acc__body` 的 `overflow: visible` 下进入滚动容器的 overflow；Dialog 的 `pop()` 在纹理未就绪时先隐藏再异步显示，打开后立即 `focus()` 会丢焦点，根 `keydown` 监听无法接住；Tabs 的 grid item 是 `min-width: auto`，窄屏下被内容顶宽；其 canvas 与 CommandMenu / Toast 的 WebGL 同样会创建大纹理并同步布局。
+
+**修复**：手风琴彻底移除 `ClothDrop`，用 CSS grid-row `0fr → 1fr`（180ms）和 `min-height:0` 保持布局；只在日历/Select/Combobox 真正展开时用 `:has(...)` 临时恢复 overflow，关闭的 `cal__body` 设 `display:none`；Dialog / CommandMenu / Tabs / Toast 传 `cssTransition: true` 跳过 WebGL；Dialog 用 `translateY(-50%)` 居中、Escape 挂到 `document` 并校验 `isOpen`；Tabs 的 `.tabpanel` / `.tabpanel__body` 加 `min-width: 0`，日志表格在卡片内 `overflow-x:auto`；模态滚动区加 `overflow-x: hidden` + `scrollbar-gutter: stable` 仅作纵深防御，订阅弹窗顶边按最高允许高度的居中点锚定（展开时不再整框上跳 35px）。E2E 新增 J（逐帧 scrollWidth/无 cloth、无幽灵 scrollHeight、先选模式再选文件的真实焦点链路、390px Tabs 宽度/内部滚动），G 和 D 补手机手风琴与命令菜单断言。
+
+**第二轮复审追加**：AGY 实测发现，把 `gl` 设为 null 后 `ClothDrop.pop()`/`slide()` 在 `reduce/!gl` 分支之前早退，漏了 `token++` 与 `cancelAnimationFrame(uraf)`，所以 CommandMenu 在关闭 140ms 内重开、确认 Dialog 在 Escape 后 40ms 再 Enter 时，旧 `unpop` rAF 会把新面板的 `data-visible` 移除，出现“遮罩亮着、面板隐身、焦点掉到 BODY”。修复是把 token/取消动画/清 fadeT 移到早退之前；D 和 J 加快速重开回归。复审判定上轮全部 P1/P2 已解决，但新增这个 P2，本轮必须验证。另：0fr grid 轨道仍计入子项 padding，收起态 `.acc__inner` 的 10+13px padding 会多出 23px 空白，改为 padding 仅在 `[data-open]` 下存在并过渡；J 断言收起 item 高=38px。
+
+**规则**：共享原语出问题时，先枚举所有活跃调用及各自生命周期（`new ClothDrop`、`ClothSheet`/`Veil` 等），逐个判断是否会进入滚动容器、弹层或焦点链，再决定轻量化/保留；「只修报障的那一个」不算修完。回归测试必须重放导致故障的**状态顺序**（如先选 restore mode、再 setInputFiles）、两个入口（新建+编辑）和两个视口（1440+390），并测量动画全过程中的 `scrollWidth`/`scrollHeight`，而非只看最终态。判断是否修干净用「是否还有 `data-cloth` / WebGL context / 每帧写读」，不要只看帧耗时（无头硬件快会掩盖结构性回归）。
+
 ## 3. 测试与 CI
 
 ### 3.1 E2E 并发与数据隔离
@@ -307,7 +319,7 @@ E2E 用例 C 的偶发失败最终定位到两个真实产品问题（焦点抢�
 
 ### 3.5 测试基线与文档同步
 
-当前基线：Vitest **15 个文件 / 139 个用例**（`tests/domain` 5 文件、`tests/worker` 7 文件、`tests/acceptance` 2 文件、`tests/client` 1 文件）；Playwright **9 个用例**（A–I）。测试数量会随审计修复继续增长：**以 `docs/development.md` 的"当前基线"和 CI 输出为准**；增删测试时同步更新该处与 `CHANGELOG.md`。README 不再硬编码测试数量，避免文档多处漂移。CI 是最终事实来源。
+当前基线：Vitest **15 个文件 / 139 个用例**（`tests/domain` 5 文件、`tests/worker` 7 文件、`tests/acceptance` 2 文件、`tests/client` 1 文件）；Playwright **10 个用例**（A–J）。测试数量会随审计修复继续增长：**以 `docs/development.md` 的"当前基线"和 CI 输出为准**；增删测试时同步更新该处与 `CHANGELOG.md`。README 不再硬编码测试数量，避免文档多处漂移。CI 是最终事实来源。
 
 ### 3.6 本地 SQLite ≠ 生产 D1：LIKE 与查询预算
 

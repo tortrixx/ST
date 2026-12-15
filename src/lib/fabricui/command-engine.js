@@ -61,6 +61,7 @@ export class CommandMenu {
       stage: root.querySelector(".cmd__cloth"),
       canvas: root.querySelector(".cmd__cloth canvas"),
       tuck: 0,
+      cssTransition: true,
       onHidden: () => { this.#reset(); this.veil.prerender(); },
     });
     this.#reset();

@@ -209,10 +209,13 @@ export class ClothDrop {
    * and dissolves into the live panel.
    */
   async pop() {
-    if (this.reduce.matches || !this.gl) return this.#instant(true);
+    // Cancel an unpop before taking the instant CSS/no-WebGL path too: reopening
+    // within its 140ms exit must not let the old exit rAF hide the new panel.
     const token = ++this.token;
     cancelAnimationFrame(this.uraf); this.uraf = 0;
+    clearTimeout(this.fadeT);
     this.body.style.opacity = ""; this.body.style.transform = "";
+    if (this.reduce.matches || !this.gl) return this.#instant(true);
     this.#measure();
     const ready = this.#texture();
     if (ready instanceof Promise) {
@@ -303,10 +306,12 @@ export class ClothDrop {
    * "up" (in from below, a bottom sheet) or "left" (in from the right).
    */
   async slide(dist, dir = "up") {
-    if (this.reduce.matches || !this.gl) return this.#instant(true);
+    // Same fast-reopen guard as pop(): an unslide exit must not hide the new panel.
     const token = ++this.token;
     cancelAnimationFrame(this.uraf); this.uraf = 0;
+    clearTimeout(this.fadeT);
     this.body.style.transform = "";
+    if (this.reduce.matches || !this.gl) return this.#instant(true);
     this.#measure();
     const ready = this.#texture();
     if (ready instanceof Promise) {

@@ -2,10 +2,9 @@
  * tabs.css — Tabs (tabs.js). Moved out of tabs.html.
  */
 /*
- * Tabs. The highlight slides to the chosen tab; the panel stays put and
- * its new content ripples in from the side it came from (cloth-drop.js
- * swapIn(): the content fades in, settling a few px across, while a wave
- * runs through the fabric). Panels share one height, so nothing jumps.
+ * Tabs. The highlight slides to the chosen tab and panels share one height.
+ * This app-level Tabs uses the lightweight path (no WebGL cloth/texture);
+ * a switch is a plain state swap inside the same grid cell.
  */
 
 /* ---------- Segmented: the same tabs, as one compact control ---------- */
@@ -85,10 +84,11 @@
 
 /* ---------- Panels: stacked in one cell, so the card is as tall as the tallest ---------- */
 .tabs__card:where(.fui-tabs, .fui-tabs *) { display: grid; width: 100%; }
-.tabpanel:where(.fui-tabs, .fui-tabs *) { grid-area: 1 / 1; position: relative; display: flex; flex-direction: column; }
+.tabpanel:where(.fui-tabs, .fui-tabs *) { grid-area: 1 / 1; min-width: 0; position: relative; display: flex; flex-direction: column; }
 .tabpanel__body:where(.fui-tabs, .fui-tabs *) {
   position: relative;
   z-index: 1;
+  min-width: 0;
   flex: 1;
   background: var(--fabric-card);
   border-radius: var(--fabric-radius);

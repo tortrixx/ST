@@ -3,9 +3,9 @@
  */
 /*
  * Dialog. A modal confirmation: the backdrop dims the frame and the panel
- * pops in from the centre (cloth-drop.js pop(): a soft scale-up with a
- * fabric ripple running round its edges only, settling flat). It leaves
- * with a quick, quiet fade.
+ * is centred with CSS. This app-level dialog uses the lightweight path
+ * (no WebGL canvas); Escape is handled at the document so a lost focus
+ * cannot strand the modal. The overlay keeps its short CSS backdrop fade.
  */
 
 

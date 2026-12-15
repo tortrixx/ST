@@ -6,8 +6,8 @@ import { ClothDrop } from "./cloth-drop";
 /**
  * Dialog: modal. Opens from its trigger; focus starts on the safe action
  * and stays inside (Tab wraps); Escape or a backdrop click closes; focus
- * goes back to the trigger. The panel pops in from the centre with fabric
- * edges and fades out quietly.
+ * goes back to the trigger. The panel is centred with CSS and uses the
+ * lightweight (no-WebGL) path so the focus call runs on a visible panel.
  */
 export class Dialog {
   /**
@@ -24,16 +24,16 @@ export class Dialog {
       stage: root.querySelector(".dlg__cloth"),
       canvas: root.querySelector(".dlg__cloth canvas"),
       tuck: 0,
+      cssTransition: true,
     });
     this.veil.prerender();
-    // centre on its resting size
-    root.style.marginTop = -Math.round(root.querySelector(".dlg__body").getBoundingClientRect().height / 2) + "px";
+    this.keyHandler = (e) => this.#onKey(e);
 
     trigger.addEventListener("click", () => this.open());
     backdrop.addEventListener("click", () => this.close("dismiss"));
     // any [data-close] button, including ones that arrive later, closes it with its reason
     root.addEventListener("click", e => { const b = /** @type {HTMLElement} */ (e.target).closest("[data-close]"); if (b instanceof HTMLElement && root.contains(b)) this.close(b.dataset.close); });
-    root.addEventListener("keydown", e => this.#onKey(e));
+    document.addEventListener("keydown", this.keyHandler);
   }
 
   get isOpen() { return this.root.hasAttribute("data-open"); }
@@ -89,10 +89,12 @@ export class Dialog {
   }
 
   destroy() {
+    document.removeEventListener("keydown", this.keyHandler);
     this.#setBackgroundInert(false);
   }
 
   #onKey(e) {
+    if (!this.isOpen) return;
     if (e.key === "Escape") { e.preventDefault(); this.close("dismiss"); return; }
     if (e.key !== "Tab") return;
     // keep focus inside
