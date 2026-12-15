@@ -194,14 +194,14 @@ function divider(): string {
 function detailRow(label: string, valueHtml: string, isLast: boolean): string {
   const border = isLast ? '' : `border-bottom:1px solid ${ROW_HAIRLINE};`;
   return `<tr>
-    <td style="width:104px;padding:8px 0;${border}color:${MUTED};font-size:13px;line-height:1.55;vertical-align:top;">${escapeHtml(label)}</td>
-    <td style="padding:8px 0;${border}color:${INK};font-size:14px;line-height:1.55;vertical-align:top;word-break:break-word;overflow-wrap:anywhere;">${valueHtml}</td>
+    <td class="email-detail-label" style="width:104px;padding:8px 0;${border}color:${MUTED};font-size:14px;line-height:1.55;vertical-align:top;">${escapeHtml(label)}</td>
+    <td class="email-detail-value" style="padding:8px 0;${border}color:${INK};font-size:15px;line-height:1.55;vertical-align:top;word-break:break-word;overflow-wrap:anywhere;">${valueHtml}</td>
   </tr>`;
 }
 
 function renderSubscriptionCard(sub: EmailSubscription): string {
   const tone = statusTone(sub.daysRemaining);
-  const pill = `<span style="display:inline-block;background-color:${tone.bg};color:${tone.color};font-size:12px;font-weight:600;line-height:1;padding:5px 10px;border-radius:999px;white-space:nowrap;">${escapeHtml(statusText(sub.daysRemaining))}</span>`;
+  const pill = `<span class="email-pill" style="display:inline-block;background-color:${tone.bg};color:${tone.color};font-size:12.5px;font-weight:600;line-height:1;padding:5px 10px;border-radius:999px;white-space:nowrap;">${escapeHtml(statusText(sub.daysRemaining))}</span>`;
 
   const rows: Array<{ label: string; html: string }> = [];
   rows.push({ label: '下次账单日', html: `<strong style="font-weight:600;">${escapeHtml(sub.nextBillingDate)}</strong>` });
@@ -231,7 +231,7 @@ function renderSubscriptionCard(sub: EmailSubscription): string {
 
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
   <tr>
-    <td class="email-sub-name" style="padding:0;vertical-align:middle;color:${INK};font-size:19px;font-weight:600;line-height:1.35;word-break:break-word;">${escapeHtml(sub.name)}</td>
+    <td class="email-sub-name" style="padding:0;vertical-align:middle;color:${INK};font-size:20px;font-weight:600;line-height:1.35;word-break:break-word;">${escapeHtml(sub.name)}</td>
     <td align="right" style="padding:0 0 0 12px;vertical-align:middle;white-space:nowrap;">${pill}</td>
   </tr>
 </table>
@@ -249,7 +249,7 @@ function paragraphs(body: string): string {
     .filter(Boolean)
     .map(
       (part) =>
-        `<p style="margin:0;color:${INK};font-size:15px;line-height:1.7;word-break:break-word;overflow-wrap:anywhere;">${escapeHtml(part).replace(/\n/g, '<br>')}</p>`,
+        `<p class="email-paragraph" style="margin:0;color:${INK};font-size:16px;line-height:1.7;word-break:break-word;overflow-wrap:anywhere;">${escapeHtml(part).replace(/\n/g, '<br>')}</p>`,
     )
     .join(spacer(14));
 }
@@ -269,8 +269,8 @@ export function renderEmailHtml(message: NotificationMessage): string {
   const intro = isGeneric
     ? ''
     : isSample
-      ? `<p style="margin:0;color:#5F646A;font-size:14px;line-height:1.65;">以下是示例订阅，用于预览真实提醒邮件的样式。测试配置成功后，提醒会按当前订阅数据发送。</p>${spacer(18)}`
-      : `<p style="margin:0;color:#5F646A;font-size:14px;line-height:1.65;">以下订阅即将到期或已过期，请及时处理续费或取消。</p>${spacer(18)}`;
+      ? `<p class="email-intro" style="margin:0;color:#5F646A;font-size:15px;line-height:1.65;">以下是示例订阅，用于预览真实提醒邮件的样式。测试配置成功后，提醒会按当前订阅数据发送。</p>${spacer(18)}`
+      : `<p class="email-intro" style="margin:0;color:#5F646A;font-size:15px;line-height:1.65;">以下订阅即将到期或已过期，请及时处理续费或取消。</p>${spacer(18)}`;
 
   const cards = subscriptions
     ? subscriptions
@@ -298,10 +298,17 @@ export function renderEmailHtml(message: NotificationMessage): string {
   * { -ms-text-size-adjust:100%; -webkit-text-size-adjust:100%; }
   table, td { mso-table-lspace:0pt !important; mso-table-rspace:0pt !important; }
   @media only screen and (max-width:640px) {
-    .email-pad { padding-left:20px !important; padding-right:20px !important; }
-    .email-shell { padding:16px 10px !important; }
-    .email-heading { font-size:22px !important; }
-    .email-sub-name { font-size:17px !important; }
+    .email-shell { padding:16px 10px 20px !important; }
+    .email-pad { padding:26px 20px 24px !important; }
+    .container { width:100% !important; }
+    .email-heading { font-size:27px !important; line-height:1.25 !important; }
+    .email-sub-name { font-size:21px !important; }
+    .email-intro { font-size:17px !important; line-height:1.6 !important; }
+    .email-detail-label { font-size:16px !important; line-height:1.55 !important; padding-top:10px !important; padding-bottom:10px !important; }
+    .email-detail-value { font-size:17px !important; line-height:1.55 !important; padding-top:10px !important; padding-bottom:10px !important; }
+    .email-pill { font-size:13px !important; padding:6px 11px !important; }
+    .email-paragraph { font-size:17px !important; line-height:1.68 !important; }
+    .email-footer { font-size:13.5px !important; line-height:1.6 !important; }
   }
 </style>
 </head>
@@ -316,14 +323,14 @@ export function renderEmailHtml(message: NotificationMessage): string {
     <td align="right" style="color:${MUTED};font-size:12px;line-height:1.4;">订阅管理</td>
   </tr></table>
   ${spacer(20)}
-  <h1 class="email-heading" style="margin:0;color:${INK};font-size:25px;font-weight:700;line-height:1.3;letter-spacing:-0.01em;">${escapeHtml(heading)}</h1>
+  <h1 class="email-heading" style="margin:0;color:${INK};font-size:26px;font-weight:700;line-height:1.3;letter-spacing:-0.01em;">${escapeHtml(heading)}</h1>
   ${spacer(10)}
   ${intro}${cards}
   ${spacer(26)}
   ${divider()}
   ${spacer(14)}
-  <p style="margin:0;color:${MUTED};font-size:12.5px;line-height:1.65;text-align:center;">${escapeHtml(footerNote)}</p>
-  <p style="margin:4px 0 0;color:${MUTED};font-size:12.5px;line-height:1.65;text-align:center;">你可以在 <strong style="color:#5F646A;font-weight:600;">设置 → 通知渠道</strong> 调整或关闭提醒。</p>
+  <p class="email-footer" style="margin:0;color:${MUTED};font-size:13px;line-height:1.65;text-align:center;">${escapeHtml(footerNote)}</p>
+  <p class="email-footer" style="margin:4px 0 0;color:${MUTED};font-size:13px;line-height:1.65;text-align:center;">你可以在 <strong style="color:#5F646A;font-weight:600;">设置 → 通知渠道</strong> 调整或关闭提醒。</p>
 </td></tr>
 </table>
 </td></tr>

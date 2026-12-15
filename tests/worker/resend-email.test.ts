@@ -90,6 +90,20 @@ describe('Resend HTML email template', () => {
     expect(html).not.toMatch(/src="https?:/i);
   });
 
+  it('uses a larger, fluid mobile type scale for the main email content', () => {
+    const html = renderEmailHtml(reminderMessage());
+    expect(html).toContain('class="email-intro"');
+    expect(html).toContain('class="email-detail-label"');
+    expect(html).toContain('class="email-detail-value"');
+    expect(html).toContain('class="email-footer"');
+    expect(html).toContain('@media only screen and (max-width:640px)');
+    expect(html).toContain('.container { width:100% !important; }');
+    expect(html).toContain('.email-intro { font-size:17px !important; line-height:1.6 !important; }');
+    expect(html).toContain('.email-detail-value { font-size:17px !important;');
+    expect(html).toContain('.email-sub-name { font-size:21px !important; }');
+    expect(html).toContain('.email-heading { font-size:27px !important;');
+  });
+
   it('escapes all user-provided values before placing them in HTML', () => {
     const html = renderEmailHtml(
       reminderMessage({

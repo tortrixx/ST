@@ -388,14 +388,48 @@ test.describe('authenticated app', () => {
 
     // Fill the rest: amount 25, USD, category Cloud & Hosting; cycle + policy defaults.
     await amountInput.fill('25');
+    const modalBody = dialog.locator('.st-modal__body');
+    const maxScrollDuring = async (action: () => Promise<void>): Promise<number> => {
+      await page.evaluate(() => {
+        const body = document.querySelector('.st-modal__body');
+        if (!(body instanceof HTMLElement)) throw new Error('missing modal body');
+        const state = window as Window & { __modalScrollMax?: number };
+        state.__modalScrollMax = body.scrollHeight;
+        const until = performance.now() + 400;
+        const tick = () => {
+          state.__modalScrollMax = Math.max(state.__modalScrollMax ?? 0, body.scrollHeight);
+          if (performance.now() < until) requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      });
+      await action();
+      await page.waitForTimeout(450);
+      return page.evaluate(
+        () => (window as Window & { __modalScrollMax?: number }).__modalScrollMax ?? -1,
+      );
+    };
+    const baseScroll = await modalBody.evaluate((el) => el.scrollHeight);
+
     const currencyTrigger = dialog.locator('.sel__trigger').first();
     await expect(currencyTrigger).toContainText('CNY');
-    await currencyTrigger.click();
+    expect(
+      await maxScrollDuring(async () => {
+        await currencyTrigger.click();
+      }),
+    ).toBe(baseScroll);
+    await expect(dialog.locator('.sel[data-cloth]')).toHaveCount(0);
     await dialog.getByRole('option', { name: 'USD', exact: true }).click();
     await expect(currencyTrigger).toContainText('USD');
 
+    // Opening the category combobox must not grow the modal's scrollable area (the old WebGL
+    // cloth stage overhung by ~20px, which showed a scrollbar and shifted the layout).
     const categoryInput = dialog.locator('input[placeholder="Select or type a category…"]');
-    await categoryInput.click();
+    expect(
+      await maxScrollDuring(async () => {
+        await dialog.locator('.cb__toggle').click();
+      }),
+    ).toBe(baseScroll);
+    await expect(dialog.locator('.cb[data-cloth]')).toHaveCount(0);
     await categoryInput.fill('Cloud');
     await dialog.getByRole('option', { name: 'Cloud & Hosting', exact: true }).click();
     await expect(categoryInput).toHaveValue('Cloud & Hosting');

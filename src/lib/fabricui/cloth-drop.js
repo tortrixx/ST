@@ -36,6 +36,8 @@ import { Dither } from "./dither";
  *           false when it overlays (dropdown).
  *   tuck    px the body tucks up behind its trigger (15); 0 for panels with no
  *           trigger, like toasts, which drop in from their own top edge.
+ *   cssTransition  true to skip WebGL and let the component animate [data-visible]
+ *           with CSS instead (Select/Combobox use this lightweight path).
  */
 export class ClothDrop {
   static G = 6000;          // gravity on the falling cloth, px/s²
@@ -89,8 +91,8 @@ export class ClothDrop {
     holdIters: 8, crease: 0.5, settle: 0.02, reach: 220, liftBase: 10, lift: 0.4, liftMax: 120,
   };
 
-  constructor({ root, body, inner, stage, canvas, shadow = null, onHidden, inflow = false, tuck = ClothDrop.TOP, mesh = null, shade = "dither", pad = ClothDrop.PAD }) {
-    Object.assign(this, { root, body, inner, stage, canvas, shadow, onHidden, inflow, shade, pad });
+  constructor({ root, body, inner, stage, canvas, shadow = null, onHidden, inflow = false, tuck = ClothDrop.TOP, mesh = null, shade = "dither", pad = ClothDrop.PAD, cssTransition = false }) {
+    Object.assign(this, { root, body, inner, stage, canvas, shadow, onHidden, inflow, shade, pad, cssTransition });
     globalThis.__fabricOwned?.push(this);   // destroyed with the component that made it (mount.js)
     // the mesh's grid lines, 0–1 across and down: even by default; a fold
     // (see unfold) packs extra lines into its creases so they bend smoothly
@@ -116,13 +118,21 @@ export class ClothDrop {
     this.voiceFrame = this.voiceFrame.bind(this);
     this.cushionFrame = this.cushionFrame.bind(this);
     this.foldFrame = this.foldFrame.bind(this);
-    this.gl = canvas.getContext("webgl", { alpha: true, premultipliedAlpha: true, antialias: true, depth: true });
+    // cssTransition skips WebGL entirely: the component animates data-visible with CSS
+    // (same cheap path as the calendar), avoiding expensive offscreen canvas textures and
+    // canvas overhang that can extend a modal's scrollable area.
+    this.gl = cssTransition ? null : canvas.getContext("webgl", { alpha: true, premultipliedAlpha: true, antialias: true, depth: true });
     if (this.gl) this.#initGL();
   }
 
   // ------------------------------------------------------------ public
 
   async show() {
+    if (this.cssTransition) {
+      clearTimeout(this.fadeT);
+      this.#instant(true);
+      return;
+    }
     if (this.reduce.matches || !this.gl) return this.#instant(true);
     const token = ++this.token;
     if (this.craf) {
@@ -146,6 +156,16 @@ export class ClothDrop {
   /** Close: a plain collapse of the real panel. */
   hide() {
     this.token++;
+    if (this.cssTransition) {
+      this.#instant(false);
+      clearTimeout(this.fadeT);
+      // Call onHidden after the 140ms CSS opacity/transform transition has finished; skip it
+      // if the panel was reopened in the meantime.
+      this.fadeT = setTimeout(() => {
+        if (!this.root.hasAttribute("data-visible")) this.onHidden?.();
+      }, 160);
+      return;
+    }
     if (this.reduce.matches || !this.gl) return this.#instant(false);
     clearTimeout(this.fadeT);
     if (!this.raf) this.stage.style.display = "none"; // a hand-off fade in progress

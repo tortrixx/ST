@@ -142,7 +142,7 @@ export class ClothDrop {
      * large cloth's picture stays a sensible size.
      */
     static density(w: any, h: any): number;
-    constructor({ root, body, inner, stage, canvas, shadow, onHidden, inflow, tuck, mesh, shade, pad }: {
+    constructor({ root, body, inner, stage, canvas, shadow, onHidden, inflow, tuck, mesh, shade, pad, cssTransition }: {
         root: any;
         body: any;
         inner: any;
@@ -155,6 +155,7 @@ export class ClothDrop {
         mesh?: any;
         shade?: string;
         pad?: number;
+        cssTransition?: boolean;
     });
     gu: any;
     gv: any;

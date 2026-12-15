@@ -257,6 +257,16 @@
 
 **规则**：密码管理器按字段语义（`type=password`）与表单结构猜测，不遵守 `autocomplete=off`；密钥字段不要用 password 类型或要准备更可靠的替代。外部 API 的必需请求头要核对官方文档；保存校验必须区分“可停用的旧草稿”和“可以启用的新配置”，不要让历史坏数据把自己锁在门外。另：已保存密钥是不可回显的（`********` 只是掩码，不是实际值）。不要把掩码当输入值展示或提供“显示”切换——看起来永远无效；用空值 + 占位说明已保存，输入新值后才显示切换按钮。
 
+### 2.10 弹窗里的浮层动画会改变 scrollHeight
+
+**现象**：新建订阅弹窗点分类下拉时，整个弹窗短暂出现滚动条/移位，动画结束才恢复。
+
+**根因**：Combobox 的 WebGL 布帘动画 canvas 比列表多出 `PAD=80px`，超过 `.st-modal__body` 的底部约 20px，导致滚动容器 `scrollHeight` 从 591 变 611；`clip-path` 只裁剪绘制，不裁剪可滚动溢出（`overflow: clip` 带 clip margin 也同样挡不住）。这是浮层动画本身产生的溢出，不是数据或分类选项的问题。
+
+**修复**：Select / Combobox 统一退出 WebGL，复用日历的 140ms CSS 透明度 + 4px 上移过渡；用 `cssTransition` 传入 ClothDrop 跳过 WebGL 创建；关闭过渡结束后仍调用 onHidden（若过渡中重新打开则跳过）。E2E 在点击下拉后轮询 modal body 的 `scrollHeight`，断言不增长且无 `data-cloth`。
+
+**规则**：凡是在滚动容器内的浮层动画，都应检查打开期间容器的 `scrollHeight` / clientWidth 是否变化；不要靠裁切或 `scrollbar-gutter: stable` 掩盖溢出，去掉造成溢出的那一层。下拉优先轻量 CSS 过渡；日历已走过同样的修复。移动端邮件要同时增大字号并允许 600px 容器在窄屏为 100% 宽，不能只缩小留白。
+
 ## 3. 测试与 CI
 
 ### 3.1 E2E 并发与数据隔离
@@ -297,7 +307,7 @@ E2E 用例 C 的偶发失败最终定位到两个真实产品问题（焦点抢�
 
 ### 3.5 测试基线与文档同步
 
-当前基线：Vitest **15 个文件 / 138 个用例**（`tests/domain` 5 文件、`tests/worker` 7 文件、`tests/acceptance` 2 文件、`tests/client` 1 文件）；Playwright **9 个用例**（A–I）。测试数量会随审计修复继续增长：**以 `README.md` 与 `docs/development.md` 的"质量基线/当前基线"和 CI 输出为准**；增删测试时同步更新这两处、`CHANGELOG.md` 与 README badge，避免在更多地方重复硬编码数字。CI 是最终事实来源。
+当前基线：Vitest **15 个文件 / 139 个用例**（`tests/domain` 5 文件、`tests/worker` 7 文件、`tests/acceptance` 2 文件、`tests/client` 1 文件）；Playwright **9 个用例**（A–I）。测试数量会随审计修复继续增长：**以 `README.md` 与 `docs/development.md` 的"质量基线/当前基线"和 CI 输出为准**；增删测试时同步更新这两处、`CHANGELOG.md` 与 README badge，避免在更多地方重复硬编码数字。CI 是最终事实来源。
 
 ### 3.6 本地 SQLite ≠ 生产 D1：LIKE 与查询预算
 

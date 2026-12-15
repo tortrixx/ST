@@ -73,6 +73,7 @@ export class Combobox {
       canvas: this.stage.querySelector("canvas"),
       // closed: back to the full list, ready (and pictured) for the next drop
       onHidden: () => { this.#reset(); this.veil.prerender(); },
+      cssTransition: true,
     });
 
     // opening
