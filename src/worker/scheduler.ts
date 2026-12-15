@@ -84,6 +84,12 @@ export function buildSubscriptionNotificationMessage(
       daysRemaining,
       amount: sub.amount,
       currency: sub.currency,
+      category: sub.category,
+      renewalPolicy: sub.renewalPolicy,
+      calendarType: sub.calendarType,
+      intervalValue: sub.intervalValue,
+      intervalUnit: sub.intervalUnit,
+      notes: sub.notes,
       ruleKey: candidate?.ruleKey ?? 'manual_test',
     },
   };

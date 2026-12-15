@@ -24,6 +24,8 @@ export interface ModalProps {
   testId?: string;
   /** Change this value to re-run initial focus (e.g. when async content finishes loading). */
   focusKey?: unknown;
+  /** Optional autocomplete policy for the modal's form (e.g. channel secrets opt out entirely). */
+  formAutoComplete?: string;
 }
 
 const CLOSE_ICON = (
@@ -59,6 +61,7 @@ export function Modal({
   headerExtra,
   testId,
   focusKey,
+  formAutoComplete,
 }: ModalProps) {
   const dialogRef = React.useRef<HTMLDialogElement>(null);
   const formRef = React.useRef<HTMLFormElement>(null);
@@ -202,7 +205,13 @@ export function Modal({
       onClose={handleNativeClose}
       onClick={handleBackdropClick}
     >
-      <form ref={formRef} className="st-modal__panel" onSubmit={handleSubmit} noValidate>
+      <form
+        ref={formRef}
+        className="st-modal__panel"
+        onSubmit={handleSubmit}
+        noValidate
+        autoComplete={formAutoComplete}
+      >
         <header className="st-modal__head">
           <div className="st-modal__heading">
             <div className="st-modal__title-row">

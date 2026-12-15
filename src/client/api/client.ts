@@ -362,7 +362,11 @@ export const api = {
   },
   testChannel(
     id: ChannelId,
-    input?: { enabled?: boolean; config?: Record<string, unknown> },
+    input?: {
+      enabled?: boolean;
+      config?: Record<string, unknown>;
+      clearSecrets?: string[];
+    },
   ): Promise<ChannelTestResult> {
     return request(`/api/channels/${encodeURIComponent(id)}/test`, {
       method: 'POST',
