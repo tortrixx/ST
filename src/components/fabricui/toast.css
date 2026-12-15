@@ -2,9 +2,10 @@
  * toast.css — Toast (toast.js). Moved out of toast.html.
  */
 /*
- * Toast. Cards drop in as cloth from the top of the stack (cloth-drop.js,
- * in-flow, no trigger: tuck 0), newest on top, pushing the others down as
- * they fall. Dismissed toasts collapse plainly and the stack closes up.
+ * Toast. Cards are added at the top of the stack, newest first. This
+ * app-level toaster uses the lightweight path (no WebGL cloth/texture):
+ * showing is immediate and dismissed cards leave the stack without a
+ * canvas-driven transition.
  */
 
 /* ---------- Stack ---------- */

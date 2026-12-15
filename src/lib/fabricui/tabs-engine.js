@@ -9,9 +9,10 @@ import { GooSlide } from "./goo-slide";
 
 /**
  * Tabs: automatic activation (arrow keys move and select, wrapping; Home and
- * End jump). The highlight slides under the chosen tab; the new panel's
- * content ripples in from that side. Typed values are written back into the
- * markup when you leave a tab, so its cloth shows what the fields hold.
+ * End jump). The highlight slides under the chosen tab; the new panel is
+ * swapped in without WebGL (cssTransition). Typed values are written back
+ * into the markup when you leave a tab, so its next view shows what the
+ * fields hold.
  */
 export class Tabs {
   /**
@@ -33,6 +34,7 @@ export class Tabs {
         stage: el.querySelector(".tabpanel__cloth"),
         canvas: el.querySelector(".tabpanel__cloth canvas"),
         tuck: 0,
+        cssTransition: true,
       });
       el.veil.snap(false);
       el.veil.prerender();

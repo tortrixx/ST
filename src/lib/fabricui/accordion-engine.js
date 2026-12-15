@@ -1,5 +1,3 @@
-import { ClothDrop } from "./cloth-drop";
-
 /*
  * accordion-engine.js — Accordion (accordion.css). Moved out of accordion.html so it can be used anywhere.
  */
@@ -9,6 +7,7 @@ const CHEVRON = `<svg class="icon acc__chevron" viewBox="0 0 24 24" aria-hidden=
 /**
  * Accordion: one item open at a time (opening one collapses the other),
  * clicking the open one closes it. Arrow keys move between questions.
+ * The open/close motion is a cheap CSS grid-row transition; no WebGL canvas.
  */
 export class Accordion {
   /**
@@ -21,60 +20,48 @@ export class Accordion {
     this.onChange = onChange;
     this.items = items.map((item, i) => this.#build(item, i));
     this.openIndex = -1;
+    this.keyHandler = (e) => this.#onKey(e);
     // items already showing that shouldn't be (accordion.tsx re-creates this
-    // over a live list when items come or go): shut, instantly
+    // over a live list when items come or go): shut, instantly.
     this.items.forEach((it, j) => {
-      if (j === open || !["data-open", "data-visible", "data-cloth"].some(a => it.el.hasAttribute(a))) return;
+      if (j === open || !it.el.hasAttribute("data-open")) return;
       it.el.removeAttribute("data-open");
       it.trigger.setAttribute("aria-expanded", "false");
       it.inner.inert = true;
-      it.veil.snap(false);
     });
-    if (open >= 0) this.#setOpen(open, false);
-    root.addEventListener("keydown", e => this.#onKey(e));
+    if (open >= 0) this.#setOpen(open);
+    root.addEventListener("keydown", this.keyHandler);
   }
 
   #build(item, i) {
     // already rendered (accordion.tsx): wired up as it is; otherwise built here
     const el = item instanceof HTMLElement ? item : document.createElement("div");
     if (!(item instanceof HTMLElement)) {
-    const { q, a } = item;
-    el.className = "acc__item";
-    el.innerHTML = `
-      <button class="acc__trigger" id="acc-q${i}" type="button" aria-expanded="false" aria-controls="acc-a${i}">
-        <span>${q}</span>${CHEVRON}
-      </button>
-      <div class="cloth acc__cloth" aria-hidden="true"><canvas></canvas></div>
-      <div class="acc__body" id="acc-a${i}" role="region" aria-labelledby="acc-q${i}">
-        <div class="acc__inner" inert>${a.map(p => `<p>${p}</p>`).join("")}</div>
-      </div>`;
-    this.root.append(el);
+      const { q, a } = item;
+      el.className = "acc__item";
+      el.innerHTML = `
+        <button class="acc__trigger" id="acc-q${i}" type="button" aria-expanded="false" aria-controls="acc-a${i}">
+          <span>${q}</span>${CHEVRON}
+        </button>
+        <div class="acc__body" id="acc-a${i}" role="region" aria-labelledby="acc-q${i}">
+          <div class="acc__inner" inert>${a.map(p => `<p>${p}</p>`).join("")}</div>
+        </div>`;
+      this.root.append(el);
     }
     const trigger = el.querySelector(".acc__trigger");
     const inner = el.querySelector(".acc__inner");
     const body = el.querySelector(".acc__body");
-    // the cloth (and its drawing context) only once the item first opens: a page
-    // keeps few drawing contexts, and a long FAQ would otherwise take one per question
-    if (!el.hasAttribute("data-visible")) body.style.height = ClothDrop.TOP + "px";
-    const make = () => new ClothDrop({ root: el, body, inner, stage: el.querySelector(".acc__cloth"), canvas: el.querySelector(".acc__cloth canvas"), inflow: true });
-    // its texture drawn as the pointer or focus arrives, ready before the click: never
-    // at page load (an item open from the start gets its cloth then), when the page
-    // around it may not have settled and the picture would keep that early look
-    const warm = () => it.veil.prerender();
-    trigger.addEventListener("pointerenter", warm, { once: true });
-    trigger.addEventListener("focus", warm, { once: true });
     trigger.addEventListener("click", () => this.toggle(i));
-    const it = { el, trigger, inner, cloth: null, get veil() { return (this.cloth ??= make()); } };
-    return it;
+    return { el, trigger, inner, body };
   }
 
   toggle(i) {
     if (this.openIndex === i) this.#close(i);
-    else this.#setOpen(i, true);
+    else this.#setOpen(i);
     this.onChange?.(this.openIndex);
   }
 
-  #setOpen(i, animate) {
+  #setOpen(i) {
     const it = this.items[i];
     if (!it) return;   // no such item (none yet, or an index past the end)
     if (this.openIndex >= 0 && this.openIndex !== i) this.#close(this.openIndex);
@@ -82,8 +69,6 @@ export class Accordion {
     it.el.setAttribute("data-open", "");
     it.trigger.setAttribute("aria-expanded", "true");
     it.inner.inert = false;
-    if (animate) it.veil.show();
-    else it.veil.snap(true);
   }
 
   #close(i) {
@@ -93,7 +78,6 @@ export class Accordion {
     it.el.removeAttribute("data-open");
     it.trigger.setAttribute("aria-expanded", "false");
     it.inner.inert = true;
-    it.veil.hide();
   }
 
   #onKey(e) {
@@ -106,15 +90,8 @@ export class Accordion {
     triggers[(to + triggers.length) % triggers.length].focus();
   }
 
-  /** Taken down (mount() removes its listeners): stop the cloths' timers. */
+  /** Taken down (mount() removes its listeners). */
   destroy() {
-    for (const { cloth: v } of this.items) {
-      if (!v) continue;
-      clearTimeout(v.preT);
-      cancelAnimationFrame(v.raf);
-      cancelAnimationFrame(v.craf);
-      cancelAnimationFrame(v.uraf);
-      v.token++;
-    }
+    this.root.removeEventListener("keydown", this.keyHandler);
   }
 }

@@ -18,8 +18,10 @@ import fs from 'node:fs';
  *   G. mobile 390x844 (bottom nav, stacked card table, no horizontal overflow,
  *      fullscreen modal, create/close)
  *   H. auth (sign out, wrong password EN + ZH, old session cookie revoked, login, reload)
+ *   I. channel secret autofill opt-out, clearSecrets on Send test, secret cleanup
+ *   J. UI regressions: in-flow accordion, keyboard-safe confirm Dialog, mobile Logs tabs
  *
- * Tests B–H are independent enough to be retried individually (each starts by
+ * Tests B–J are independent enough to be retried individually (each starts by
  * signing in through the API if the browser context has no valid session) and
  * clean up the records they create. The DB is fresh for every full run.
  */
@@ -327,7 +329,7 @@ test.describe('fresh install', () => {
 });
 
 // ---------------------------------------------------------------------------
-// B–H. Authenticated app flow
+// B–J. Authenticated app flow
 // ---------------------------------------------------------------------------
 
 test.describe('authenticated app', () => {
@@ -659,6 +661,27 @@ test.describe('authenticated app', () => {
     await expect(cmd).toHaveAttribute('aria-label', 'Command menu');
     await expect(cmdInput).toBeFocused();
     await expect(cmd.locator('.cmd__option').filter({ hasText: 'Overview & Subscriptions' })).toBeVisible();
+    await expect(cmd).not.toHaveAttribute('data-cloth');
+    await page.keyboard.press('Escape');
+    await expect(cmd).not.toHaveAttribute('data-open', '');
+    await expect(cmdInput).not.toBeFocused();
+
+    // The CSS/no-WebGL path still has to cancel an unclosed 140ms exit when reopened at once.
+    await page.evaluate(() => {
+      const send = (key: string) =>
+        document.dispatchEvent(
+          new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ctrlKey: true, metaKey: true }),
+        );
+      send('k'); // open
+      send('Escape'); // close
+      send('k'); // reopen in the same tick, inside unpop's exit window
+    });
+    await expect(cmd).toHaveAttribute('data-open', '');
+    await expect(cmd).toHaveAttribute('data-visible', '');
+    await expect(cmdInput).toBeFocused();
+    await page.waitForTimeout(250);
+    await expect(cmd).toHaveAttribute('data-visible', '');
+    await expect(cmdInput).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(cmd).not.toHaveAttribute('data-open', '');
     await expect(cmdInput).not.toBeFocused();
@@ -1234,6 +1257,18 @@ test.describe('authenticated app', () => {
       expect(b!.y + b!.height).toBeGreaterThan(780);
     }
 
+    // A phone-width accordion is still in-flow: no page overflow and no WebGL cloth.
+    const advanced = dialog.getByRole('button', { name: 'Advanced schedule, notes & history' });
+    await advanced.click();
+    await expect(dialog.getByRole('switch', { name: 'Pin to end of month' })).toBeVisible();
+    await expect(dialog.locator('.acc__item[data-cloth]')).toHaveCount(0);
+    expect(await horizontalOverflow()).toBeLessThanOrEqual(1);
+    expect(
+      await dialog.locator('.st-modal__body').evaluate((el) => el.scrollWidth <= el.clientWidth),
+    ).toBe(true);
+    await advanced.click();
+    await expect(dialog.getByRole('switch', { name: 'Pin to end of month' })).toBeHidden();
+
     // Close works, then reopen and create a subscription from the fullscreen modal.
     await cancelBtn.click();
     await expect(dialog).toBeHidden();
@@ -1455,5 +1490,264 @@ test.describe('authenticated app', () => {
       },
     });
     expect(cleanup.status()).toBe(200);
+  });
+
+  test('J. accordion is in-flow, confirm Dialog is keyboard-safe, and mobile Logs tabs stay in their card', async ({
+    page,
+  }) => {
+    await ensureBaseSubscriptions(page);
+    await page.reload();
+    await waitForData(page);
+
+    const h1 = page.getByRole('heading', { level: 1 });
+    const dialog = page.getByTestId('subscription-dialog');
+    const modalBody = dialog.locator('.st-modal__body');
+
+    // --- New subscription: expand the accordion and watch every animation frame.
+    await page.getByTestId('new-subscription-btn').click();
+    await expect(dialog).toBeVisible();
+    await page.waitForTimeout(250); // let the modal's 200ms entrance settle
+    const before = await modalBody.evaluate((el) => ({
+      scrollHeight: el.scrollHeight,
+      clientHeight: el.clientHeight,
+      scrollWidth: el.scrollWidth,
+      clientWidth: el.clientWidth,
+    }));
+    expect(before.scrollWidth).toBeLessThanOrEqual(before.clientWidth);
+    const beforeBox = await dialog.boundingBox();
+    expect(beforeBox).not.toBeNull();
+    expect(beforeBox!.y).toBeGreaterThanOrEqual(0);
+    const closedAccordion = await dialog.locator('.acc__item').evaluate((item) => {
+      const trigger = item.querySelector('.acc__trigger');
+      const body = item.querySelector('.acc__body');
+      if (!(trigger instanceof HTMLElement) || !(body instanceof HTMLElement)) {
+        throw new Error('missing accordion trigger/body');
+      }
+      return {
+        itemHeight: item.getBoundingClientRect().height,
+        triggerHeight: trigger.getBoundingClientRect().height,
+        rows: getComputedStyle(body).gridTemplateRows,
+      };
+    });
+    expect(closedAccordion.rows).toBe('0px');
+    expect(closedAccordion.itemHeight).toBeLessThanOrEqual(closedAccordion.triggerHeight + 1);
+
+    const advanced = dialog.getByRole('button', { name: 'Advanced schedule, notes & history' });
+    await expect(advanced).toHaveAttribute('aria-expanded', 'false');
+    await page.evaluate(() => {
+      const body = document.querySelector('.st-modal__body');
+      if (!(body instanceof HTMLElement)) throw new Error('missing subscription modal body');
+      const state = { maxScrollWidth: body.scrollWidth, clothFrames: 0, frames: 0, done: false };
+      (window as Window & { __accordionProbe?: typeof state }).__accordionProbe = state;
+      const start = performance.now();
+      const tick = () => {
+        state.frames += 1;
+        state.maxScrollWidth = Math.max(state.maxScrollWidth, body.scrollWidth);
+        if (body.querySelector('[data-cloth]')) state.clothFrames += 1;
+        if (performance.now() - start < 700) requestAnimationFrame(tick);
+        else state.done = true;
+      };
+      requestAnimationFrame(tick);
+    });
+
+    await advanced.click();
+    await expect(advanced).toHaveAttribute('aria-expanded', 'true');
+    await expect(dialog.getByRole('switch', { name: 'Pin to end of month' })).toBeVisible();
+    await page.waitForFunction(() => {
+      const state = (window as Window & { __accordionProbe?: { done?: boolean } }).__accordionProbe;
+      return state?.done === true;
+    });
+
+    const animation = await page.evaluate(() => {
+      const body = document.querySelector('.st-modal__body');
+      const content = document.querySelector('.st-sub-dialog');
+      if (!(body instanceof HTMLElement) || !(content instanceof HTMLElement)) throw new Error('missing modal content');
+      const style = getComputedStyle(body);
+      const state = (window as Window & {
+        __accordionProbe?: { maxScrollWidth: number; clothFrames: number; frames: number; done: boolean };
+      }).__accordionProbe!;
+      return {
+        ...state,
+        scrollWidth: body.scrollWidth,
+        clientWidth: body.clientWidth,
+        scrollHeight: body.scrollHeight,
+        contentWithPadding:
+          content.getBoundingClientRect().height +
+          Number.parseFloat(style.paddingTop) +
+          Number.parseFloat(style.paddingBottom),
+      };
+    });
+    expect(animation.done).toBe(true);
+    expect(animation.frames).toBeGreaterThan(10);
+    expect(animation.clothFrames, 'the accordion must not create a WebGL cloth').toBe(0);
+    expect(animation.maxScrollWidth).toBeLessThanOrEqual(animation.clientWidth);
+    expect(animation.scrollWidth).toBeLessThanOrEqual(animation.clientWidth);
+    // Before the fix, a hidden DatePicker plate pushed scrollHeight from 842 to 1059.
+    expect(animation.scrollHeight).toBeLessThanOrEqual(animation.contentWithPadding + 1);
+    // Anchoring at the tallest-dialog centre keeps the trigger under the pointer.
+    const afterBox = await dialog.boundingBox();
+    expect(afterBox).not.toBeNull();
+    expect(Math.abs(afterBox!.y - beforeBox!.y)).toBeLessThanOrEqual(1);
+
+    // The DatePicker still opens inside the accordion (overflow must become visible on demand).
+    const startCalendar = dialog.locator('.acc__item .cal');
+    await expect(startCalendar.locator('.cal__body')).toHaveCSS('display', 'none');
+    await startCalendar.locator('.cal__trigger').click();
+    await expect(startCalendar).toHaveAttribute('data-visible', '');
+    await expect(startCalendar.locator('.cal__body')).toBeVisible();
+    await expect(dialog.locator('.acc__item .acc__body')).toHaveCSS('overflow-y', 'visible');
+    await expect(dialog.locator('.acc__item .acc__inner')).toHaveCSS('overflow-y', 'visible');
+    await page.keyboard.press('Escape');
+    await expect(startCalendar).not.toHaveAttribute('data-visible', '');
+    await expect(dialog).toBeVisible();
+
+    // Closing the accordion returns to the original compact height without leaving a scroll gap.
+    await advanced.click();
+    await expect(advanced).toHaveAttribute('aria-expanded', 'false');
+    await expect.poll(() => modalBody.evaluate((el) => el.scrollHeight)).toBe(before.scrollHeight);
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(dialog).toBeHidden();
+
+    // --- The edit modal shares the same Accordion component/state path.
+    await page.locator('.dt__table tbody tr[data-id]').filter({ hasText: 'Cloudflare Pro' }).locator('td').nth(1).click();
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator('.st-modal__title')).toHaveText('Cloudflare Pro');
+    const editAdvanced = dialog.getByRole('button', { name: 'Advanced schedule, notes & history' });
+    await editAdvanced.click();
+    await expect(dialog.getByRole('switch', { name: 'Pin to end of month' })).toBeVisible();
+    await expect(dialog.locator('.acc__item[data-cloth]')).toHaveCount(0);
+    expect(await modalBody.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+
+    // --- Settings: choose Replace-all BEFORE picking the file (the state that used to lose focus).
+    await page.locator('.st-nav [data-view="settings"]').click();
+    await expect(h1).toHaveText('Settings');
+    const backupResponse = await page.request.get(`${BASE_URL}/api/backup?includeChannelSecrets=0`);
+    expect(backupResponse.ok()).toBeTruthy();
+    const backup = await backupResponse.json();
+    await page.locator('.segmented__option').filter({ hasText: 'Replace all' }).click();
+    await expect(page.getByRole('button', { name: 'Replace & restore' })).toBeVisible();
+    await page.locator('input[type="file"]').setInputFiles({
+      name: 'ui-regression-backup.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(backup)),
+    });
+    const replace = page.getByRole('button', { name: 'Replace & restore' });
+    await expect(replace).toBeEnabled();
+    await replace.click();
+    const confirm = page.locator('.dlg[data-open]');
+    await expect(confirm).toHaveCount(1);
+    await expect(confirm).toHaveRole('dialog');
+    await expect(confirm.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused();
+    const confirmBox = await confirm.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return { top: r.top, height: r.height, viewportHeight: window.innerHeight };
+    });
+    expect(Math.abs(confirmBox.top + confirmBox.height / 2 - confirmBox.viewportHeight / 2)).toBeLessThanOrEqual(1);
+    await expect(confirm).not.toHaveAttribute('data-cloth');
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(40);
+    await page.keyboard.press('Enter'); // focus is back on Replace & restore; reopen inside unpop's 140ms exit
+    await expect(confirm).toHaveCount(1);
+    await page.waitForTimeout(250);
+    await expect(confirm).toHaveAttribute('data-visible', '');
+    await expect(confirm.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(confirm).toHaveCount(0);
+    await expect(replace).toBeFocused();
+
+    // Toast also uses the lightweight path and leaves the DOM after its own hide delay.
+    await page.getByRole('button', { name: 'Save preferences' }).click();
+    const preferencesToast = page.locator('.toast').filter({ hasText: 'Preferences updated' });
+    await expect(preferencesToast).toBeVisible();
+    await expect(page.locator('.toast[data-cloth]')).toHaveCount(0);
+    await preferencesToast.locator('.toast__close').click();
+    await expect(preferencesToast).toHaveCount(0);
+
+    // --- Mobile Logs: a non-empty table must scroll INSIDE its card, not widen the tab strip.
+    await page.setViewportSize({ width: 390, height: 844 });
+    const mockDeliveries = Array.from({ length: 12 }, (_, i) => ({
+      id: `e2e-log-${i}`,
+      runId: `e2e-run-${i}`,
+      subscriptionId: null,
+      ruleKey: 'offset:3',
+      channelId: i % 2 === 0 ? 'resend' : 'ntfy',
+      status: i === 2 ? 'failed' : 'sent',
+      errorMessage: i === 2 ? 'HTTP 429 rate limited' : null,
+      responseExcerpt: i === 2 ? null : '200 OK',
+      createdAt: `2026-12-${String(15 - i).padStart(2, '0')}T08:00:00.000Z`,
+    }));
+    const mockRuns = Array.from({ length: 8 }, (_, i) => ({
+      id: `e2e-run-${i}`,
+      startedAt: `2026-12-${String(15 - i).padStart(2, '0')}T00:00:00.000Z`,
+      finishedAt: `2026-12-${String(15 - i).padStart(2, '0')}T00:00:02.000Z`,
+      timezone: 'Asia/Shanghai',
+      localHour: 8,
+      inWindow: i % 2 === 0,
+      checkedCount: 2,
+      matchedCount: 1,
+      dedupedCount: 0,
+      sentCount: 1,
+      autoRenewedCount: 0,
+      status: i === 3 ? 'error' : 'ok',
+      reason: i === 3 ? 'Simulated failure' : '',
+    }));
+    await page.route('**/api/logs/deliveries*', (route) =>
+      route.fulfill({ json: { items: mockDeliveries, nextBefore: null, hasMore: false } }),
+    );
+    await page.route('**/api/logs/scheduler*', (route) =>
+      route.fulfill({ json: { items: mockRuns, nextBefore: null, hasMore: false } }),
+    );
+    await page.locator('.st-mobile-nav [data-view="logs"]').click();
+    await expect(h1).toHaveText('Activity Logs');
+    await expect(page.locator('.tabpanel[data-visible] .st-log-table tbody tr')).toHaveCount(12);
+
+    const logLayout = async () =>
+      page.evaluate(() => {
+        const tabs = document.querySelector('.tabs') as HTMLElement;
+        const panel = document.querySelector('.tabpanel[data-visible]') as HTMLElement;
+        const wrap = panel.querySelector('.st-log-table-wrap') as HTMLElement;
+        const p = panel.getBoundingClientRect();
+        return {
+          tabsScrollWidth: tabs.scrollWidth,
+          tabsClientWidth: tabs.clientWidth,
+          panelRight: p.right,
+          wrapScrollWidth: wrap.scrollWidth,
+          wrapClientWidth: wrap.clientWidth,
+          pageScrollWidth: document.documentElement.scrollWidth,
+          viewportWidth: window.innerWidth,
+        };
+      });
+    const deliveryLayout = await logLayout();
+    expect(deliveryLayout.tabsScrollWidth).toBeLessThanOrEqual(deliveryLayout.tabsClientWidth);
+    expect(deliveryLayout.panelRight).toBeLessThanOrEqual(390);
+    expect(deliveryLayout.wrapScrollWidth).toBeGreaterThan(deliveryLayout.wrapClientWidth);
+    expect(deliveryLayout.pageScrollWidth).toBeLessThanOrEqual(deliveryLayout.viewportWidth);
+
+    await page.evaluate(() => {
+      const state = { seen: false };
+      (window as Window & { __tabClothSeen?: boolean }).__tabClothSeen = false;
+      const tabs = document.querySelector('.tabs');
+      if (!tabs) throw new Error('missing tabs');
+      new MutationObserver((records) => {
+        for (const record of records) {
+          const target = record.target as Element;
+          if (target.hasAttribute?.('data-cloth')) state.seen = true;
+        }
+        (window as Window & { __tabClothSeen?: boolean }).__tabClothSeen = state.seen;
+      }).observe(tabs, { subtree: true, attributes: true, attributeFilter: ['data-cloth'] });
+    });
+    const schedulerTab = page.getByRole('tab', { name: /Scheduler Runs \(8\)/ });
+    await schedulerTab.click();
+    await expect(schedulerTab).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('.tabpanel[data-visible] .st-log-table tbody tr')).toHaveCount(8);
+    await page.waitForTimeout(250);
+    expect(await page.evaluate(() => (window as Window & { __tabClothSeen?: boolean }).__tabClothSeen)).toBe(false);
+    const schedulerLayout = await logLayout();
+    expect(schedulerLayout.tabsScrollWidth).toBeLessThanOrEqual(schedulerLayout.tabsClientWidth);
+    expect(schedulerLayout.panelRight).toBeLessThanOrEqual(390);
+    expect(schedulerLayout.wrapScrollWidth).toBeGreaterThan(schedulerLayout.wrapClientWidth);
+    expect(schedulerLayout.pageScrollWidth).toBeLessThanOrEqual(schedulerLayout.viewportWidth);
   });
 });

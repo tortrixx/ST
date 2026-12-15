@@ -32,6 +32,7 @@
 - **已保存密钥的显示/隐藏按钮看似无效**：API 只返回掩码 `********`（不是可逆密文），旧实现把它回填到输入框并允许切换，显示前后都是星号。现在已保存密钥输入框为空，以「已保存，输入新值以替换」占位和「已保存」徽标说明状态，不再显示无效的切换按钮；用户输入新值后才出现显示/隐藏，并用 CSS 掩码真正切换（E2E 断言计算样式 `-webkit-text-security` 在 `disc` / `none` 间变化）。
 - **清除已存密钥后的测试**：渠道「发送测试」现在也传 `clearSecrets`，不再拿旧密钥测试；测试进行中锁定表单并禁用保存/关闭（`Ctrl/⌘+Enter` 也不能绕过），编辑字段或切换开关会清除旧错误；Resend 的域名未验证 / 只能发给账号邮箱 / 缺必填项 / API key 无效等失败给出可操作的中文提示。
 - **新建订阅分类下拉导致弹窗滚动区抖动/变形**：Combobox 的 WebGL 布帘动画 canvas 会超出 `.st-modal__body` 约 20px（591 → 611），动画期间出现额外滚动条和布局位移。现在 Combobox 与 Select 都改用与日历一致的 140ms CSS 淡入/上移过渡，不再创建 WebGL 上下文或设置 `data-cloth`；E2E 轮询断言展开时 `scrollHeight` 不增长、无 cloth 状态，覆盖分类、货币等所有下拉。
+- **「高级日程、备注与历史」再次因 WebGL 布帘而卡顿/变形（同类根因全量复查）**：手风琴的 `ClothDrop` canvas 向右溢出 56px（手机 64px）、向下溢出 308–831px，逐帧写 `body.height` 再读 `stage.getBoundingClientRect()`，使滚动容器的 `scrollHeight` 三段跳变。现手风琴改为 180ms CSS `grid-template-rows: 0fr → 1fr` 展开（无 canvas、无 WebGL、无 `data-cloth`），E2E 逐帧断言 scrollWidth 从不增加且 `scrollHeight` 只等于内容加 padding。同轮排查并修复：关闭的 DatePicker 不可见 `cal__body` 仍贡献 217px 幽灵滚动区；设置页「全部替换」确认 Dialog 在「先选替换模式、再选文件」时因异步纹理抢焦点而丢失焦点/Escape 失效；移动端日志页 Tabs 把表格撑出卡片并裁掉右侧列。Dialog / CommandMenu / Tabs / Toast 也一并跳过 WebGL（`cssTransition: true`），避免下一个同类残留；Dialog 改为 CSS 垂直居中、Escape 挂到 `document`，Tabs 补 `min-width: 0`，模态滚动区补 `overflow-x: hidden` 与 `scrollbar-gutter: stable`；订阅表单弹窗按最高允许高度的居中点固定顶边，展开手风琴时整框不再上跳 35px。第二轮 AGY 复审又实测出修复引入的 `ClothDrop.pop()`/`slide()` 快速重开竞态：无 WebGL 路径在 140ms 退场动画结束前重开 CommandMenu 或确认 Dialog 会被旧 rAF 隐藏；现先把 `token++`、取消 `uraf`/清 `fadeT` 与重置内联样式放到早退之前，并补快速重开断言。另修复闭合态 Accordion 因 `.acc__inner` 纵向 padding 让 `0fr` 轨道停在 23px 的不可见留白，闭合后 item 高度回到 38px 触发按钮本身。
 
 ### Docs
 
@@ -45,7 +46,7 @@
 
 - 新增 `tests/client/i18n.test.ts`（4 个用例）：默认简体中文（即使浏览器为英文）、存储偏好、非法值回退、显式切换持久化。
 - 新增 `tests/worker/resend-email.test.ts`（19 个用例）：HTML/纯文本模板与转义、农历/状态胶囊/示例邮件、Resend 请求头（含 User-Agent）与载荷、失败提示本地化、旧 metadata 兼容、样例时区与分类原型键、邮箱校验（启用 PUT / 测试）；当前 Vitest 基线 15 个文件 / 139 个用例。
-- Playwright（当前 9 个用例，A–I）：上下文使用 `locale: 'en-US'` 与 `colorScheme: 'dark'`，覆盖默认中文、`prefers-color-scheme` 明暗两态与运行中即时切换、旧 `substracker_theme` 清理、手动主题入口移除；移动端断言 40px 触摸目标、堆叠渠道卡片与 320px 无横向溢出；新增 I 用例覆盖密钥字段的自动填充 opt-out 属性、`clearSecrets` 随测试发送与保存/清理流程；B 用例新增分类/货币下拉打开过程无滚动高度增长、无 `data-cloth` 的断言。
+- Playwright（当前 10 个用例，A–J）：上下文使用 `locale: 'en-US'` 与 `colorScheme: 'dark'`，覆盖默认中文、`prefers-color-scheme` 明暗两态与运行中即时切换、旧 `substracker_theme` 清理、手动主题入口移除；移动端断言 40px 触摸目标、堆叠渠道卡片与 320px 无横向溢出；I 用例覆盖密钥字段的自动填充 opt-out 属性、`clearSecrets` 随测试发送与保存/清理流程；B 用例新增分类/货币下拉打开过程无滚动高度增长、无 `data-cloth` 的断言；J 用例逐帧验证手风琴无横向溢出/无 cloth、无 DatePicker 幽灵高度，覆盖新建与编辑、设置确认 Dialog 的焦点/Escape/居中，以及 390px 下非空日志表格的内部滚动与 Tabs 无 cloth；G 补充手机宽度手风琴断言，D 补充命令菜单无 cloth 与同 tick 关→开断言；J 还校验确认 Dialog 40ms 内 Escape→Enter 快速重开仍可见且焦点在取消按钮、收起态手风琴高度=触发按钮、Toast 无 cloth 且能销毁。
 
 ## [4.0.0] - 2026-12-14
 

@@ -84,6 +84,7 @@ export class Toaster {
       canvas: el.querySelector(".toast__cloth canvas"),
       inflow: true,
       tuck: 0,
+      cssTransition: true,
       // gone: out of the page, then its cloth lets its drawing context go
       onHidden: () => { el.remove(); this.toasts = this.toasts.filter(x => x !== t); t.veil.destroy(); },
     });
@@ -114,8 +115,9 @@ export class Toaster {
     t.gone = true;
     clearTimeout(t.timer);
     t.veil.hide();
-    // reduced motion or no WebGL: it hides at once, without calling onHidden, so take it out here
-    if (t.veil.reduce.matches || !t.veil.gl) t.veil.onHidden?.();
+    // Reduced motion (or a non-CSS no-WebGL fallback) hides at once without calling onHidden.
+    // cssTransition hides via its own delayed onHidden path instead.
+    if (t.veil.reduce.matches || (!t.veil.gl && !t.veil.cssTransition)) t.veil.onHidden?.();
   }
 
   /** Stop everything still running (timers, weaves): the toaster is leaving the page. */

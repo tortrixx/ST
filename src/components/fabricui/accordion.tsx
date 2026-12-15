@@ -29,9 +29,9 @@ const ItemContext = React.createContext<{ index: number; open: boolean; id: stri
 
 /**
  * Accordion. One answer open at a time (opening one collapses the other;
- * clicking the open one closes it). Answers drop open as cloth, in the flow,
- * so the questions below move with the falling fabric, and collapse plainly.
- * Arrow keys (and Home/End) move between questions.
+ * clicking the open one closes it). Answers expand in the flow with a cheap
+ * CSS grid-row transition, and collapse the same way. Arrow keys (and
+ * Home/End) move between questions.
  */
 export function Accordion({ value, defaultValue = 0, onValueChange, className, children, ...props }: AccordionProps) {
   const root = React.useRef<HTMLDivElement>(null);
@@ -94,14 +94,13 @@ export function Accordion({ value, defaultValue = 0, onValueChange, className, c
 /** One question and its answer, inside an `Accordion`. */
 export function AccordionItem({ title, children }: AccordionItemProps) {
   const { index: i, open, id } = React.useContext(ItemContext);
-  // drawn as the engine leaves it at rest (open: shown; closed: tucked behind its question)
+  // drawn as the engine leaves it at rest; the engine toggles data-open and inert
   return (
-    <div className="acc__item" data-open={open ? "" : undefined} data-visible={open ? "" : undefined}>
+    <div className="acc__item" data-open={open ? "" : undefined}>
       <button className="acc__trigger" id={`${id}q${i}`} type="button" aria-expanded={open} aria-controls={`${id}a${i}`}>
         <span>{title}</span><svg className="icon acc__chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9.00005C18 9.00005 13.5811 15 12 15C10.4188 15 6 9 6 9" /></svg>
       </button>
-      <div className="cloth acc__cloth" aria-hidden="true"><canvas></canvas></div>
-      <div className="acc__body" id={`${id}a${i}`} role="region" aria-labelledby={`${id}q${i}`} style={open ? undefined : { height: "15px" }}>
+      <div className="acc__body" id={`${id}a${i}`} role="region" aria-labelledby={`${id}q${i}`}>
         <div className="acc__inner" inert={!open}>{children}</div>
       </div>
     </div>
