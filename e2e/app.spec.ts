@@ -499,7 +499,7 @@ test.describe('authenticated app', () => {
       for (const [name, offset, state] of cases) {
         const base = state === 'inactive' ? BASE_SUBS.paused :
           state === 'overdue' ? BASE_SUBS.streaming : BASE_SUBS.cloudflare;
-        await createSubscriptionApi(page, { ...base, name, nextBillingDate: addDaysYmd(today, offset) });
+        await createSubscriptionApi(page, { ...base, name, category: name === 'iCloud' ? 'all' : base.category, nextBillingDate: addDaysYmd(today, offset) });
       }
       await page.reload();
       await waitForData(page);
@@ -527,6 +527,35 @@ test.describe('authenticated app', () => {
         await expect(badge).toHaveCSS('color', color);
       }
       await page.screenshot({ path: testInfo.outputPath('expiry.png'), fullPage: true });
+
+      const select = sectionOf(page).locator('.st-toolbar__select');
+      await select.locator('.sel__trigger').click();
+      await select.getByRole('option', { name: 'all', exact: true }).click();
+      await expect(rows).toHaveCount(1);
+      await expect(rows.first()).toContainText('iCloud');
+      await select.locator('.sel__trigger').click();
+      await select.getByRole('option', { name: 'All categories', exact: true }).click();
+
+      // A second in-flight renewal must not release the first row's edit/renew lock.
+      let resume!: () => void;
+      const paused = new Promise<void>(resolve => { resume = resolve; });
+      const renewPath = '**/api/subscriptions/*/renew';
+      await page.route(renewPath, async route => { await paused; await route.continue(); });
+      const first = rows.filter({ hasText: 'Streaming Plus' });
+      const second = rows.filter({ hasText: 'Cloudflare Pro' });
+      try {
+        for (const row of [first, second]) {
+          await row.locator('[data-action="renew"]').click();
+          await expect(row.locator('[data-action="renew"]')).toBeDisabled();
+        }
+        await expect(first.locator('[data-action="renew"]')).toBeDisabled();
+        await expect(first.getByRole('button', { name: 'Edit', exact: true })).toBeDisabled();
+        await first.locator('td').nth(1).click();
+        await expect(page.getByTestId('subscription-dialog')).toBeHidden();
+      } finally {
+        resume();
+      }
+      for (const row of [first, second]) await expect(row.locator('[data-action="renew"]')).toBeEnabled();
     } finally {
       await deleteSubscriptionsByName(page, names);
     }
@@ -552,6 +581,11 @@ test.describe('authenticated app', () => {
     await dialog.getByRole('button', { name: 'Retry' }).click();
     await expect(name).toHaveValue('Streaming Plus');
     await name.fill('Streaming draft');
+    await page.route('**/api/dashboard', async route => {
+      const response = await route.fetch();
+      const data = await response.json();
+      await route.fulfill({ response, json: { ...data, today: addDaysYmd(data.today, 1) } });
+    }, { times: 1 });
     await dialog.getByRole('button', { name: 'Renew 1 cycle', exact: true }).click();
     await expect(dialog.locator('.st-list__row')).toHaveCount(1);
     await expect(name).toHaveValue('Streaming draft');
@@ -1055,6 +1089,16 @@ test.describe('authenticated app', () => {
     const acknowledge = page.getByRole('checkbox', { name: /delete all subscriptions/ });
     await expect(acknowledge).not.toBeChecked();
     await expect(replaces).toBeDisabled();
+    await page.getByText(/This backup has no subscriptions/).click();
+    await expect(replaces).toBeEnabled();
+    await replaces.click();
+    const confirmation = page.locator('.dlg[data-open]');
+    await expect(confirmation).toContainText('Subscriptions to import: 0');
+    await page.keyboard.press('Escape');
+    await expect(confirmation).toHaveCount(0);
+    await page.locator('.segmented__option').filter({ hasText: /^Merge$/ }).click();
+    await page.locator('.segmented__option').filter({ hasText: 'Replace all' }).click();
+    await expect(acknowledge).not.toBeChecked();
     await page.getByText(/This backup has no subscriptions/).click();
     await expect(replaces).toBeEnabled();
     await pick.setInputFiles({ ...empty, name: 'another.json' });

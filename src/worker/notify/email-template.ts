@@ -324,6 +324,11 @@ function reminderIntro(subscriptions: EmailSubscription[], sample: boolean): str
     : '请核对到期日期和续订安排。';
 }
 
+function reminderHeading(message: NotificationMessage, single: boolean): string {
+  if (message.metadata?.sample === true) return '订阅提醒预览';
+  return single && textOrEmpty(message.metadata?.ruleKey) ? '订阅到期提醒' : message.title;
+}
+
 /** Render the HTML email body (called by the Resend adapter and unit tests). */
 export function renderEmailHtml(message: NotificationMessage): string {
   const metadata = message.metadata;
@@ -333,7 +338,7 @@ export function renderEmailHtml(message: NotificationMessage): string {
 
   const single = subscriptions?.length === 1 ? subscriptions[0] : null;
   const scheduled = single && textOrEmpty(metadata?.ruleKey);
-  const heading = isSample ? '订阅提醒预览' : scheduled ? '订阅到期提醒' : message.title;
+  const heading = isGeneric ? message.title : reminderHeading(message, !!single);
   const intro = isGeneric
     ? ''
     : `<p class="email-intro" style="color:#5F646A;display:block;font-size:17px;line-height:1.5;margin:0;padding:0;">${escapeHtml(reminderIntro(subscriptions, isSample))}</p>${spacer(24)}`;
@@ -424,7 +429,7 @@ export function renderEmailText(message: NotificationMessage): string {
   if (!subscriptions) return message.body;
 
   const lines: string[] = [];
-  lines.push(subscriptions.length === 1 && textOrEmpty(message.metadata?.ruleKey) ? '订阅到期提醒' : message.title);
+  lines.push(reminderHeading(message, subscriptions.length === 1));
   lines.push(reminderIntro(subscriptions, message.metadata?.sample === true));
   lines.push('');
 
@@ -437,7 +442,7 @@ export function renderEmailText(message: NotificationMessage): string {
   }
 
   const { sentAtText, tzDisplay } = resolveSendTimeMeta(message.metadata);
-  lines.push('此邮件由 SubsTracker 自动发送，请及时处理相关订阅事务。');
+  lines.push(message.metadata?.sample === true ? message.title : '此邮件由 SubsTracker 自动发送，请及时处理相关订阅事务。');
   lines.push(`发送时间: ${sentAtText} | 当前时区: ${tzDisplay}`);
   return lines.join('\n');
 }

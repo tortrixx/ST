@@ -143,7 +143,8 @@ export function SubscriptionDialog({
       .sort((a, b) => a.label.localeCompare(b.label, locale === 'zh' ? 'zh-CN' : 'en-US'));
   }, [existingCategories, category, locale]);
 
-  const resetForNew = React.useCallback(() => {
+  // New defaults apply on the next open. A refresh across midnight must preserve the draft.
+  const resetForNew = React.useEffectEvent(() => {
     setError(null);
     setFieldErrors({});
     setPendingRemovePaymentId(null);
@@ -166,7 +167,7 @@ export function SubscriptionDialog({
     setOverdueRepeatStr('');
     setStartDate(null);
     setNotes('');
-  }, [defaultCurrency, defaultToday]);
+  });
 
   const hydrateFromSub = React.useCallback((sub: SubscriptionDto, paymentRows: PaymentRecord[]) => {
     setLoadedSub(sub);
@@ -227,7 +228,7 @@ export function SubscriptionDialog({
     return () => {
       cancelled = true;
     };
-  }, [open, subscriptionId, retry, resetForNew, hydrateFromSub]);
+  }, [open, subscriptionId, retry, hydrateFromSub]);
 
   function handlePresetChange(val: string) {
     const p = val as CyclePreset;

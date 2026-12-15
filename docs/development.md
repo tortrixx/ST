@@ -86,7 +86,7 @@ npx wrangler d1 execute substracker-db --local --command "SELECT status, local_h
 | 命令 | 作用 |
 |---|---|
 | `npm run typecheck` | 分别检查前端（`tsconfig.app.json`）、Worker（`tsconfig.worker.json`）与 E2E（`tsconfig.e2e.json`，含 `e2e/` 与 `playwright.config.ts`） |
-| `npm test` | Vitest 全量运行：`tests/domain`（日期/农历/计费/提醒/货币）、`tests/worker`（Hono 路由 + 内存 D1 + 调度）、`tests/acceptance`（端到端业务与安全回归） |
+| `npm test` | Vitest 全量运行：`tests/client`（浏览器偏好与语言）、`tests/domain`（日期/农历/计费/提醒/货币）、`tests/worker`（Hono 路由 + 内存 D1 + 调度）、`tests/acceptance`（端到端业务与安全回归） |
 | `npm run audit:prod` | 生产依赖漏洞审计（`npm audit --omit=dev --audit-level=high`；CI 门禁，当前 0 漏洞；dev 工具链公告单独跟踪） |
 | `npm run build` | Vite 构建 SPA 到 `dist/`（部署时一并上传为静态资源） |
 | `npm run e2e` | Playwright 浏览器 E2E：自动构建、重置 `.wrangler/e2e-<port>`、在 `127.0.0.1:8788` 启动隔离 Worker 并跑 `e2e/app.spec.ts`（A–J 全流程及专项回归） |

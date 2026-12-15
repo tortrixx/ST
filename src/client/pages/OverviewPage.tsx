@@ -1,6 +1,6 @@
 import { expiryState } from '@/domain/expiry';
 import * as React from 'react';
-import { api, type DashboardDto, type SubscriptionDto } from '@/client/api/client';
+import type { DashboardDto, SubscriptionDto } from '@/client/api/client';
 import {
   escapeHtml,
   formatCategoryLabel,
@@ -10,7 +10,6 @@ import {
   formatPolicyLabel,
   formatStatusLabel,
 } from '@/client/lib/format';
-import { getErrorMessage } from '@/client/lib/errors';
 import { useT } from '@/client/i18n';
 import type { SubscriptionStatus } from '@/domain/types';
 import { Badge } from '@/components/fabricui/badge';
@@ -20,7 +19,6 @@ import { InputGroup, InputGroupInput } from '@/components/fabricui/input';
 import { Select } from '@/components/fabricui/select';
 import { Loadable, Skeleton } from '@/components/fabricui/skeleton';
 import { Segmented } from '@/components/fabricui/tabs';
-import { toast } from '@/components/fabricui/toast';
 
 export interface OverviewPageProps {
   dashboard: DashboardDto | null;
@@ -29,6 +27,8 @@ export interface OverviewPageProps {
   onCreateNew: () => void;
   onOpenSubscription: (id: string) => void;
   onRefresh: () => Promise<void>;
+  onQuickRenew: (id: string) => Promise<void>;
+  renewingIds: ReadonlySet<string>;
 }
 
 const PLUS_PATH = 'M12 5v14M5 12h14';
@@ -41,13 +41,14 @@ export function OverviewPage({
   onCreateNew,
   onOpenSubscription,
   onRefresh,
+  onQuickRenew,
+  renewingIds,
 }: OverviewPageProps) {
   const t = useT();
   const tableRef = React.useRef<DataTableHandle>(null);
   const [statusFilter, setStatusFilter] = React.useState<'all' | SubscriptionStatus>('all');
   const [categoryFilter, setCategoryFilter] = React.useState<string>('');
   const [searchQuery, setSearchQuery] = React.useState('');
-  const [renewingId, setRenewingId] = React.useState<string | null>(null);
 
   const categoryOptions = React.useMemo(() => {
     const cats = Array.from(
@@ -94,29 +95,6 @@ export function OverviewPage({
     }
   }, [subscriptions, categoryFilter]);
 
-  const handleQuickRenew = React.useCallback(
-    async (id: string) => {
-      setRenewingId(id);
-      try {
-        const res = await api.renewSubscription(id, {});
-        toast.success(t('overview.toast.renewed'), {
-          description: t('overview.toast.renewedDesc', {
-            name: res.subscription.name,
-            date: res.subscription.nextBillingDate,
-          }),
-        });
-        await onRefresh();
-      } catch (err) {
-        toast.error(t('overview.toast.renewFailed'), {
-          description: getErrorMessage(err, 'overview.toast.unableRenew'),
-        });
-      } finally {
-        setRenewingId(null);
-      }
-    },
-    [onRefresh, t],
-  );
-
   const columns = React.useMemo<DataTableColumn<SubscriptionDto>[]>(
     () => [
       {
@@ -128,7 +106,7 @@ export function OverviewPage({
           const cat = escapeHtml(formatCategoryLabel(r.category));
           const policy = escapeHtml(formatPolicyLabel(r.renewalPolicy));
           return (
-            `<button type="button" class="st-dt-link" data-action="open" data-id="${escapeHtml(r.id)}" aria-label="${escapeHtml(t('overview.table.openHint', { name: r.name }))}">` +
+            `<button type="button" class="st-dt-link" data-action="open" ${renewingIds.has(r.id) ? 'disabled' : ''} data-id="${escapeHtml(r.id)}" aria-label="${escapeHtml(t('overview.table.openHint', { name: r.name }))}">` +
             `${escapeHtml(r.name)}` +
             `</button>` +
             `<span class="st-dt-sub">${cat} · ${policy}</span>`
@@ -178,17 +156,17 @@ export function OverviewPage({
         skeleton: 'none',
         html: (r) => {
           const canRenew = r.status === 'active';
-          const busy = renewingId === r.id;
+          const busy = renewingIds.has(r.id);
           return (
             `<span class="st-row-actions">` +
             `<button type="button" class="st-dt-btn" data-action="renew" data-id="${escapeHtml(r.id)}" ${!canRenew || busy ? 'disabled' : ''}>${busy ? escapeHtml(t('overview.table.renewing')) : escapeHtml(t('overview.table.renew'))}</button>` +
-            `<button type="button" class="st-dt-btn st-dt-btn--ghost" data-action="open" data-id="${escapeHtml(r.id)}">${escapeHtml(t('overview.table.edit'))}</button>` +
+            `<button type="button" class="st-dt-btn st-dt-btn--ghost" data-action="open" ${busy ? 'disabled' : ''} data-id="${escapeHtml(r.id)}">${escapeHtml(t('overview.table.edit'))}</button>` +
             `</span>`
           );
         },
       },
     ],
-    [renewingId, t],
+    [renewingIds, t],
   );
 
   const handleTableRender = React.useCallback(
@@ -210,7 +188,7 @@ export function OverviewPage({
           if (!id) return;
           e.stopPropagation();
           if (action === 'renew') {
-            void handleQuickRenew(id);
+            void onQuickRenew(id);
           } else if (action === 'open') {
             onOpenSubscription(id);
           }
@@ -223,7 +201,7 @@ export function OverviewPage({
         }
       };
     },
-    [handleQuickRenew, onOpenSubscription],
+    [onQuickRenew, onOpenSubscription],
   );
 
   const defaultCur = dashboard?.defaultCurrency ?? 'CNY';

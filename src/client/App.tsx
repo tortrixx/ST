@@ -73,6 +73,10 @@ export function App() {
   const [subscriptions, setSubscriptions] = React.useState<SubscriptionDto[]>([]);
   const [dataLoading, setDataLoading] = React.useState(false);
 
+  // Keep per-row locks across navigation. A new session gets a separate set.
+  const pendingRenewals = React.useRef(new Set<string>());
+  const [renewingIds, setRenewingIds] = React.useState<ReadonlySet<string>>(new Set());
+
   // Global subscription dialog (create or edit)
   const [dialogOpen, setDialogOpen] = React.useState(false);
   // undefined until the first open. Keep the mounted dialog for native focus restoration.
@@ -124,6 +128,8 @@ export function App() {
     const onUnauthorized = () => {
       setSession((prev) => (prev ? { ...prev, authenticated: false } : prev));
       refreshVersion.current++;
+      pendingRenewals.current = new Set();
+      setRenewingIds(new Set());
       setDataLoading(false);
       setDashboard(null);
       setSubscriptions([]);
@@ -162,6 +168,8 @@ export function App() {
     try {
       await api.logout();
       refreshVersion.current++;
+      pendingRenewals.current = new Set();
+      setRenewingIds(new Set());
       setDataLoading(false);
       setDashboard(null);
       setSubscriptions([]);
@@ -181,12 +189,42 @@ export function App() {
     }
   }, []);
 
+  const handleQuickRenew = React.useCallback(
+    async (id: string) => {
+      const pending = pendingRenewals.current;
+      if (pending.has(id)) return;
+      pending.add(id);
+      setRenewingIds(new Set(pending));
+      try {
+        const res = await api.renewSubscription(id, {});
+        if (pending !== pendingRenewals.current) return;
+        toast.success(t('overview.toast.renewed'), {
+          description: t('overview.toast.renewedDesc', {
+            name: res.subscription.name,
+            date: res.subscription.nextBillingDate,
+          }),
+        });
+        await refreshData();
+      } catch (err) {
+        if (pending !== pendingRenewals.current) return;
+        toast.error(t('overview.toast.renewFailed'), {
+          description: getErrorMessage(err, 'overview.toast.unableRenew'),
+        });
+      } finally {
+        pending.delete(id);
+        if (pending === pendingRenewals.current) setRenewingIds(new Set(pending));
+      }
+    },
+    [refreshData, t],
+  );
+
   const openNewSubscription = React.useCallback(() => {
     setEditingSubId(null);
     setDialogOpen(true);
   }, []);
 
   const openEditSubscription = React.useCallback((id: string) => {
+    if (pendingRenewals.current.has(id)) return;
     setEditingSubId(id);
     setDialogOpen(true);
   }, []);
@@ -474,6 +512,8 @@ export function App() {
                   onCreateNew={openNewSubscription}
                   onOpenSubscription={openEditSubscription}
                   onRefresh={refreshData}
+                  onQuickRenew={handleQuickRenew}
+                  renewingIds={renewingIds}
                 />
               )}
               <React.Suspense fallback={<Skeleton shape="block" height={160} />}>

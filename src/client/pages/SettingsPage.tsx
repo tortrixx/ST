@@ -305,6 +305,7 @@ export function SettingsPage({ onSettingsChanged }: SettingsPageProps) {
         }),
       });
       setRestorePayload(null);
+      setAllowEmpty(false);
       setRestoreFileName(null);
       if (fileInputRef.current) fileInputRef.current.value = '';
       await Promise.all([loadAll(), onSettingsChanged()]);
@@ -633,6 +634,7 @@ export function SettingsPage({ onSettingsChanged }: SettingsPageProps) {
                   </div>
                 </div>
                 <Segmented
+                  inert={restoring}
                   aria-label={t('settings.backup.modeLabel')}
                   options={[
                     { value: 'merge', label: t('settings.backup.modeMerge') },
@@ -647,8 +649,8 @@ export function SettingsPage({ onSettingsChanged }: SettingsPageProps) {
               </div>
 
               {emptyReplace && (
-                <label className="st-form-error">
-                  <Checkbox checked={allowEmpty} onCheckedChange={setAllowEmpty} disabled={restoring} />{' '}
+                <label className="st-form-error st-restore-confirm">
+                  <Checkbox checked={allowEmpty} onCheckedChange={setAllowEmpty} disabled={restoring} />
                   {t('settings.backup.allowEmpty')}
                 </label>
               )}

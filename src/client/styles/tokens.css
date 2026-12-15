@@ -24,7 +24,7 @@
   --fabric-success-rgb: 131 223 188;
   --fabric-on-danger: #2b0f0f;
   --fabric-line: #787878;
-  --fabric-line-hi: #737373;
+  --fabric-line-hi: #909090;
   --fabric-raised-press: #404040;
   --fabric-neutral: #939393;
   --fabric-muted: #626262;
@@ -404,10 +404,6 @@ body {
   background: var(--expiry-bg);
   font-weight: 600;
   border-radius: 999px;
-}
-
-.fui .dt__table td .badge.badge--solid {
-  color: var(--fabric-page);
 }
 
 .fui .dt__table td .badge.badge--danger {
@@ -1671,6 +1667,13 @@ dialog.st-modal[open] {
   padding: 0;
   background: transparent;
   box-shadow: none;
+}
+
+.st-restore-confirm {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  cursor: pointer;
 }
 
 .st-form-error {

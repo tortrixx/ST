@@ -402,6 +402,8 @@ describe('Resend HTML email template', () => {
     expect(html).toContain('Asia/Shanghai (UTC+8)');
 
     const text = renderEmailText(message);
+    expect(html).toContain('>订阅提醒预览</p>');
+    expect(text.split('\n')[0]).toBe('订阅提醒预览');
     expect(text).toContain('订阅管理 - 测试通知（示例数据）');
     expect(text).toContain('示例 · Netflix — 已过期 2 天');
     expect(text).toContain('到期日期：2026-12-13');
