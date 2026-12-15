@@ -28,7 +28,7 @@
 - [ ] 改了 API、数据模型、部署或安全边界时，同步更新 `docs/api.md`、`docs/architecture.md`、`docs/deployment.md` 中对应段落，避免文档与代码不一致。
 - [ ] 新增 D1 变更时追加 `migrations/000x_*.sql`（不修改已应用的迁移），并在 PR 说明是否需要 `--remote` 迁移。
 - [ ] 新增界面文案全部走 i18n 字典，且 `zh` 覆盖 `en`。
-- [ ] 安全边界改动（响应头/CSP、限流、请求体或字段上限、错误码、SSRF、认证）同步补回归测试，并更新 README / `docs/api.md` / `docs/architecture.md` / `docs/deployment.md` 中对应声明；新增错误码同步前端错误映射与 i18n。
+- [ ] 安全边界改动（响应头/CSP、限流、请求体或字段上限、错误码、SSRF、认证）同步补回归测试，并更新 `docs/api.md` / `docs/architecture.md` / `docs/deployment.md` 中对应声明（README 只保留能力摘要与入口）；新增错误码同步前端错误映射与 i18n。
 - [ ] 不新增内联 `<script>` 或外部 CDN 脚本（CSP 为 `script-src 'self'`；首屏脚本放 `public/` 或由 Vite 打包）；请求体/字段上限与限流按需评估。
 - [ ] 没有引入新的运行时外部依赖/CDN（保持单一 Worker 部署）。
 - [ ] 没有泄露密钥、真实备份或本地环境路径。

@@ -162,7 +162,7 @@ PR 模板（含测试、浏览器、i18n、文档、安全检查项）与 Issue 
 
 版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)（当前 `4.0.0`），发布记录遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。标准流程：
 
-1. **准备发布 PR**：把 [CHANGELOG](../CHANGELOG.md) 的 `[Unreleased]` 条目整理到新版本号与日期下，同步升级 `package.json` 的 `version`；检查 README 的测试基线/badge、`ROADMAP` 勾选与 `docs/lessons-learned.md` 是否已更新。
+1. **准备发布 PR**：把 [CHANGELOG](../CHANGELOG.md) 的 `[Unreleased]` 条目整理到新版本号与日期下，同步升级 `package.json` 的 `version`；检查 README 的徽章与链接、`docs/development.md` 的测试基线、`ROADMAP` 勾选与 `docs/lessons-learned.md` 是否已更新。
 2. **合并并等 CI 全绿**：PR 合并到 `main` 后确认 `CI`（`quality` + `e2e`）在 `main` 上通过；不要绕过必需检查。
 3. **打标签并创建 Release**：
 
