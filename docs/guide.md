@@ -91,12 +91,12 @@ Cron 每小时整点触发，两条轨道：
 
 ![Resend 邮件模板（渠道测试的三条示例订阅）](assets/email-preview.png)
 
-<p align="center"><img src="assets/email-mobile.png" width="280" alt="Resend 邮件模板（手机 390px，已放大主要内容字号）" /></p>
+<p align="center"><img src="assets/email-mobile.png" width="280" alt="Resend 邮件模板（手机 390px 响应式纯白单栏版式）" /></p>
 
 - 先在 Resend 控制台验证发件域名并创建有发送权限的 API Key；`fromEmail` 必须是**已验证域名**下的地址（例如 `alerts@yourdomain.com`），`toEmail` 是接收提醒的邮箱。尚未验证域名时 Resend 通常只允许向账户自己的邮箱发送测试邮件。
 - 启用渠道并保存、或发送测试时，非空的 `fromEmail` / `toEmail` 语法必须是合法邮箱（空值可保存为草稿；必填缺失会在发送测试时提示）；关闭状态的旧配置仍可保存以便停用/修复，恢复备份也不会因历史无效邮箱整批失败。无效密钥、未验证域名或“只能发给自己邮箱”等上游错误会给出可操作的中文提示，完整细节仍写入活动日志。
-- 模板为白底卡片 + 字阶 + 细线 + 状态胶囊（还可显示续订策略、分类、农历与备注），所有订阅数据都会 HTML 转义并附带纯文本回退；`/api/notify` 的任意文本按普通段落渲染。Resend 的「发送测试」用「已逾期 / 今天到期 / 还有 3 天」三条示例订阅预览版式。
-- **手机可读性**：≤640px 时标题 27px、订阅名 21px、正文/字段值 17px、标签 16px，状态胶囊 13px；左右留白收紧，600px 容器改为 100% 宽，避免手机邮箱再整体缩放导致字偏小。
+- 模板复刻 `tortrixx/SubsTracker` 的 Craft 风格纯白单栏编辑版式（`640px` 居中容器，无灰底外框或圆角边框卡片，带 `color-scheme: light`、Outlook MSO 96 DPI 兼容包装与防重复折叠的隐藏摘要）：顶部为 `SubsTracker · 订阅管理` 眉标 + 消息标题 + 发信导语与顶部细线；每条订阅展示名称与状态胶囊（`已过期 N 天` / `今天到期` / `N 天后到期`），并按固定顺序渲染明细行（`到期日期`、`金额`、`农历日期`、`续订策略`、`分类`、`备注`，省略空项）；多条订阅之间以细线分隔。`/api/notify` 等非结构化消息省略导语并按普通段落渲染；页脚展示提醒说明及 `发送时间` / `当前时区`（由 Cron、`/:id/test-notify`、渠道测试与 `/api/notify` 传入设置时区与发送时间，无效值回退默认）。所有动态内容做 5 字符 HTML 转义并附带结构一致的纯文本回退。Resend 的「发送测试」使用「已过期 2 天 / 今天到期 / 3 天后到期」三条示例订阅预览版式。
+- **手机可读性**：`@media only screen and (max-width:680px)` 下 `640px` 容器改为 `width:100%`，内边距收紧为 `24px 20px`；标题 `22px`、订阅名 `17px`、明细标签宽 `78px`（`13.5px`）、明细值 `15px`、导语 `15px`、通用正文段落 `15.5px`、页脚 `12.5px`，并配合 `word-break:break-word;overflow-wrap:anywhere` 防止长文本在窄屏下撑宽。
 - Resend API 要求 `User-Agent`；SubsTracker 的请求会带 `SubsTracker/4.0.0`（缺少时会被 Cloudflare 以 403 / 1010 拒绝）。
 
 ## 分析

@@ -1,22 +1,22 @@
-import { addDaysYmd, solarToLunar, todayYmd } from '../../domain/index';
+import { addDaysYmd, getZonedDateParts, isValidTimezone, solarToLunar, todayYmd } from '../../domain/index';
 import type { NotificationMessage } from './channel';
 
 /**
  * Resend HTML emails.
  *
- * The layout follows the minimal, text-led style used by SubsTracker's
- * previous email channel: a white card on a soft neutral page, a single ink
- * colour, small caps, hairline separators and a compact status pill. All
- * styles are inline (with a small responsive `<style>` block), everything
- * rendered from subscription data is HTML-escaped, and no remote assets are
- * used so the email stays readable in Gmail, Apple Mail and Outlook.
+ * Clean pure-white editorial layout inspired by Craft welcome emails and
+ * SubsTracker: white background, single ink colour (#1F2225), eyebrow + title +
+ * hairline separators, per-subscription status pill and detail table. All
+ * styles are inline (with a small reset + responsive `<style>` block), all
+ * user/subscription values are HTML-escaped, and no remote assets are used so
+ * the email renders reliably in Gmail, Apple Mail and Outlook.
  */
 
 const INK = '#1F2225';
 const MUTED = '#8A8F94';
 const HAIRLINE = '#E8E8E6';
 const ROW_HAIRLINE = '#F1F1EE';
-const PAGE = '#F5F5F3';
+const DEFAULT_TIMEZONE = 'Asia/Shanghai';
 const FONT = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif";
 
 const STATUS_TONES = {
@@ -172,9 +172,9 @@ function formatAmountText(sub: EmailSubscription): string | null {
 }
 
 function statusText(daysRemaining: number): string {
-  if (daysRemaining < 0) return `已逾期 ${Math.abs(daysRemaining)} 天`;
+  if (daysRemaining < 0) return `已过期 ${Math.abs(daysRemaining)} 天`;
   if (daysRemaining === 0) return '今天到期';
-  return `还有 ${daysRemaining} 天`;
+  return `${daysRemaining} 天后到期`;
 }
 
 function statusTone(daysRemaining: number): (typeof STATUS_TONES)[keyof typeof STATUS_TONES] {
@@ -187,55 +187,131 @@ function spacer(height: number): string {
   return `<p style="height:${height}px;line-height:${height}px;max-height:${height}px;margin:0;padding:0;font-size:1px;">&nbsp;</p>`;
 }
 
-function divider(): string {
-  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td style="border-top:1px solid ${HAIRLINE};font-size:1px;line-height:1px;">&nbsp;</td></tr></table>`;
+function hairline(): string {
+  return `<p style="border-bottom:1px solid ${HAIRLINE};height:1px;line-height:1px;margin:0;padding:0;font-size:1px;">&nbsp;</p>`;
+}
+
+function pad2(value: number): string {
+  return String(value).padStart(2, '0');
+}
+
+function resolveTimezone(rawTimezone: unknown): string {
+  const tz = textOrEmpty(rawTimezone);
+  return tz && isValidTimezone(tz) ? tz : DEFAULT_TIMEZONE;
+}
+
+function resolveSentDate(rawSentAt: unknown): Date {
+  const value = textOrEmpty(rawSentAt);
+  if (!value) return new Date();
+  const ms = Date.parse(value);
+  return Number.isFinite(ms) ? new Date(ms) : new Date();
+}
+
+function formatTimezoneDisplay(timezone: string, at: Date): string {
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: timezone,
+      timeZoneName: 'shortOffset',
+    }).formatToParts(at);
+    const offset = parts.find((part) => part.type === 'timeZoneName')?.value;
+    if (!offset) return timezone;
+    const normalized =
+      offset === 'GMT' || offset === 'UTC' ? 'UTC+0' : offset.replace(/^GMT/, 'UTC');
+    return `${timezone} (${normalized})`;
+  } catch {
+    return timezone;
+  }
+}
+
+function resolveSendTimeMeta(metadata: Record<string, unknown> | undefined): {
+  sentAtText: string;
+  tzDisplay: string;
+} {
+  const timezone = resolveTimezone(metadata?.timezone);
+  const sentDate = resolveSentDate(metadata?.sentAt);
+  const parts = getZonedDateParts(sentDate, timezone);
+  const sentAtText = `${parts.ymd} ${pad2(parts.hour)}:${pad2(parts.minute)}:${pad2(parts.second)}`;
+  const tzDisplay = formatTimezoneDisplay(timezone, sentDate);
+  return { sentAtText, tzDisplay };
+}
+
+interface DetailRowData {
+  label: string;
+  value: string;
+  bold?: boolean;
+  multiline?: boolean;
+}
+
+function buildSubscriptionRows(sub: EmailSubscription): DetailRowData[] {
+  const rows: DetailRowData[] = [
+    { label: '到期日期', value: sub.nextBillingDate, bold: true },
+  ];
+
+  const amount = formatAmountText(sub);
+  if (amount) rows.push({ label: '金额', value: amount });
+
+  if (sub.calendarType === 'lunar') {
+    try {
+      const lunar = solarToLunar(sub.nextBillingDate);
+      if (lunar) rows.push({ label: '农历日期', value: lunar.fullStr });
+    } catch {
+      // Corrupt legacy data should not stop the rest of the email from rendering.
+    }
+  }
+
+  if (sub.renewalPolicy) {
+    rows.push({
+      label: '续订策略',
+      value: lookup(POLICY_LABELS, sub.renewalPolicy) ?? sub.renewalPolicy,
+    });
+  }
+
+  if (sub.category) {
+    rows.push({
+      label: '分类',
+      value: lookup(CATEGORY_LABELS, sub.category) ?? sub.category,
+    });
+  }
+
+  if (sub.notes) {
+    rows.push({ label: '备注', value: sub.notes, multiline: true });
+  }
+
+  return rows;
 }
 
 function detailRow(label: string, valueHtml: string, isLast: boolean): string {
   const border = isLast ? '' : `border-bottom:1px solid ${ROW_HAIRLINE};`;
   return `<tr>
-    <td class="email-detail-label" style="width:104px;padding:8px 0;${border}color:${MUTED};font-size:14px;line-height:1.55;vertical-align:top;">${escapeHtml(label)}</td>
+    <td class="email-detail-label" style="width:88px;padding:8px 0;${border}color:${MUTED};font-size:13px;line-height:1.55;vertical-align:top;white-space:nowrap;">${escapeHtml(label)}</td>
     <td class="email-detail-value" style="padding:8px 0;${border}color:${INK};font-size:15px;line-height:1.55;vertical-align:top;word-break:break-word;overflow-wrap:anywhere;">${valueHtml}</td>
   </tr>`;
 }
 
 function renderSubscriptionCard(sub: EmailSubscription): string {
   const tone = statusTone(sub.daysRemaining);
-  const pill = `<span class="email-pill" style="display:inline-block;background-color:${tone.bg};color:${tone.color};font-size:12.5px;font-weight:600;line-height:1;padding:5px 10px;border-radius:999px;white-space:nowrap;">${escapeHtml(statusText(sub.daysRemaining))}</span>`;
+  const pill = `<span class="email-pill" style="display:inline-block;background-color:${tone.bg};color:${tone.color};font-size:12px;font-weight:600;line-height:1;padding:5px 10px;border-radius:999px;white-space:nowrap;">${escapeHtml(statusText(sub.daysRemaining))}</span>`;
 
-  const rows: Array<{ label: string; html: string }> = [];
-  rows.push({ label: '下次账单日', html: `<strong style="font-weight:600;">${escapeHtml(sub.nextBillingDate)}</strong>` });
-
-  const amount = formatAmountText(sub);
-  if (amount) rows.push({ label: '金额', html: escapeHtml(amount) });
-  if (sub.renewalPolicy) rows.push({ label: '续订策略', html: escapeHtml(lookup(POLICY_LABELS, sub.renewalPolicy) ?? sub.renewalPolicy) });
-  if (sub.category) rows.push({ label: '分类', html: escapeHtml(lookup(CATEGORY_LABELS, sub.category) ?? sub.category) });
-  if (sub.calendarType === 'lunar') {
-    try {
-      const lunar = solarToLunar(sub.nextBillingDate);
-      if (lunar) rows.push({ label: '农历日期', html: escapeHtml(lunar.fullStr) });
-    } catch {
-      // Corrupt legacy data should not stop the rest of the email from rendering.
-    }
-  }
-  if (sub.notes) {
-    rows.push({
-      label: '备注',
-      html: escapeHtml(sub.notes).replace(/\r?\n/g, '<br>'),
-    });
-  }
-
+  const rows = buildSubscriptionRows(sub);
   const details = rows
-    .map((row, index) => detailRow(row.label, row.html, index === rows.length - 1))
+    .map((row, index) => {
+      const escaped = escapeHtml(row.value);
+      const valueHtml = row.bold
+        ? `<strong style="font-weight:600;">${escaped}</strong>`
+        : row.multiline
+          ? escaped.replace(/\r?\n/g, '<br>')
+          : escaped;
+      return detailRow(row.label, valueHtml, index === rows.length - 1);
+    })
     .join('\n');
 
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
   <tr>
-    <td class="email-sub-name" style="padding:0;vertical-align:middle;color:${INK};font-size:20px;font-weight:600;line-height:1.35;word-break:break-word;">${escapeHtml(sub.name)}</td>
+    <td class="email-sub-name" style="color:${INK};font-size:18px;font-weight:600;line-height:1.4;padding:0;vertical-align:middle;word-break:break-word;overflow-wrap:anywhere;">${escapeHtml(sub.name)}</td>
     <td align="right" style="padding:0 0 0 12px;vertical-align:middle;white-space:nowrap;">${pill}</td>
   </tr>
 </table>
-${spacer(8)}
+${spacer(6)}
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
 ${details}
 </table>`;
@@ -249,10 +325,15 @@ function paragraphs(body: string): string {
     .filter(Boolean)
     .map(
       (part) =>
-        `<p class="email-paragraph" style="margin:0;color:${INK};font-size:16px;line-height:1.7;word-break:break-word;overflow-wrap:anywhere;">${escapeHtml(part).replace(/\n/g, '<br>')}</p>`,
+        `<p class="email-paragraph" style="color:${INK};display:block;font-size:16px;line-height:1.7;margin:0;padding:0;word-break:break-word;overflow-wrap:anywhere;">${escapeHtml(part).replace(/\n/g, '<br>')}</p>`,
     )
     .join(spacer(14));
 }
+
+const SAMPLE_INTRO =
+  '以下是示例订阅，用于预览真实提醒邮件的样式。测试配置成功后，提醒将按实际订阅数据发送。';
+const REMINDER_INTRO = '以下订阅即将到期或已经过期，请及时处理续费或取消。';
+const PREHEADER_PADDING = '&#847;&nbsp;'.repeat(30);
 
 /** Render the HTML email body (called by the Resend adapter and unit tests). */
 export function renderEmailHtml(message: NotificationMessage): string {
@@ -261,80 +342,83 @@ export function renderEmailHtml(message: NotificationMessage): string {
   const isSample = metadata?.sample === true;
   const isGeneric = subscriptions === null;
 
-  const heading = isGeneric
-    ? message.title
-    : isSample
-      ? '邮件测试 · 示例订阅'
-      : '订阅提醒';
   const intro = isGeneric
     ? ''
-    : isSample
-      ? `<p class="email-intro" style="margin:0;color:#5F646A;font-size:15px;line-height:1.65;">以下是示例订阅，用于预览真实提醒邮件的样式。测试配置成功后，提醒会按当前订阅数据发送。</p>${spacer(18)}`
-      : `<p class="email-intro" style="margin:0;color:#5F646A;font-size:15px;line-height:1.65;">以下订阅即将到期或已过期，请及时处理续费或取消。</p>${spacer(18)}`;
+    : `<p class="email-intro" style="color:#5F646A;display:block;font-size:15px;line-height:1.6;margin:0;padding:0;">${escapeHtml(isSample ? SAMPLE_INTRO : REMINDER_INTRO)}</p>${spacer(20)}`;
 
-  const cards = subscriptions
+  const bodyHtml = subscriptions
     ? subscriptions
-        .map((sub, index) => `${index > 0 ? `${spacer(22)}${divider()}${spacer(22)}` : ''}${renderSubscriptionCard(sub)}`)
+        .map(
+          (sub, index) =>
+            `${index > 0 ? `${spacer(26)}${hairline()}${spacer(24)}` : ''}${renderSubscriptionCard(sub)}`,
+        )
         .join('\n')
     : paragraphs(message.body);
 
-  const footerNote = isGeneric && !message.body
-    ? '此邮件由 SubsTracker 自动发送。'
-    : '此邮件由 SubsTracker 自动发送，请勿直接回复。';
+  const footerNote = isGeneric
+    ? '此邮件由 SubsTracker 自动发送，请勿直接回复。'
+    : '此邮件由 SubsTracker 自动发送，请及时处理相关订阅事务。';
 
-  const preheaderText = message.title;
+  const { sentAtText, tzDisplay } = resolveSendTimeMeta(metadata);
 
-  return `<!doctype html>
+  const firstSub = subscriptions?.[0];
+  const preheaderText = firstSub
+    ? message.title.startsWith(firstSub.name)
+      ? message.title
+      : `${message.title}：${firstSub.name} — ${statusText(firstSub.daysRemaining)}`
+    : message.title;
+
+  return `<!DOCTYPE html>
 <html lang="zh-CN" xmlns="http://www.w3.org/1999/xhtml">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="x-apple-disable-message-reformatting">
-<meta name="color-scheme" content="light only">
+<meta name="color-scheme" content="light">
 <meta name="supported-color-schemes" content="light">
 <title>${escapeHtml(message.title)}</title>
+<!--[if mso]><xml><o:OfficeDocumentSettings xmlns:o="urn:schemas-microsoft-com:office:office"><o:PixelsPerInch>96</o:PixelsPerInch></o:OfficeDocumentSettings></xml><![endif]-->
 <style>
-  html, body { margin:0 !important; padding:0 !important; width:100% !important; }
+  html, body { margin:0 !important; padding:0 !important; height:100% !important; width:100% !important; }
   * { -ms-text-size-adjust:100%; -webkit-text-size-adjust:100%; }
   table, td { mso-table-lspace:0pt !important; mso-table-rspace:0pt !important; }
-  @media only screen and (max-width:640px) {
-    .email-shell { padding:16px 10px 20px !important; }
-    .email-pad { padding:26px 20px 24px !important; }
-    .container { width:100% !important; }
-    .email-heading { font-size:27px !important; line-height:1.25 !important; }
-    .email-sub-name { font-size:21px !important; }
-    .email-intro { font-size:17px !important; line-height:1.6 !important; }
-    .email-detail-label { font-size:16px !important; line-height:1.55 !important; padding-top:10px !important; padding-bottom:10px !important; }
-    .email-detail-value { font-size:17px !important; line-height:1.55 !important; padding-top:10px !important; padding-bottom:10px !important; }
-    .email-pill { font-size:13px !important; padding:6px 11px !important; }
-    .email-paragraph { font-size:17px !important; line-height:1.68 !important; }
-    .email-footer { font-size:13.5px !important; line-height:1.6 !important; }
+  @media only screen and (max-width:680px) {
+    .container { width:100% !important; max-width:100% !important; }
+    .content-pad { padding:24px 20px 24px 20px !important; }
+    .title { font-size:22px !important; }
+    .email-sub-name { font-size:17px !important; }
+    .email-detail-label { width:78px !important; font-size:13.5px !important; }
+    .email-detail-value { font-size:15px !important; }
+    .email-intro { font-size:15px !important; }
+    .email-paragraph { font-size:15.5px !important; }
+    .email-footer { font-size:12.5px !important; }
   }
 </style>
 </head>
-<body style="margin:0;padding:0;background-color:${PAGE};">
-<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">${escapeHtml(preheaderText)}&#847;&nbsp;&#847;&nbsp;&#847;&nbsp;&#847;&nbsp;&#847;&nbsp;&#847;&nbsp;&#847;&nbsp;&#847;&nbsp;</div>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#F5F5F3" style="background-color:${PAGE};">
-<tr><td align="center" class="email-shell" style="padding:32px 12px;">
-<table role="presentation" class="container" width="600" cellpadding="0" cellspacing="0" border="0" bgcolor="#FFFFFF" style="width:600px;max-width:100%;background-color:#ffffff;border:1px solid ${HAIRLINE};border-radius:14px;font-family:${FONT};">
-<tr><td class="email-pad" style="padding:32px 36px 30px 36px;vertical-align:top;">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
-    <td style="color:${MUTED};font-size:12px;font-weight:600;letter-spacing:1.2px;line-height:1.4;text-transform:uppercase;">SubsTracker</td>
-    <td align="right" style="color:${MUTED};font-size:12px;line-height:1.4;">订阅管理</td>
-  </tr></table>
-  ${spacer(20)}
-  <h1 class="email-heading" style="margin:0;color:${INK};font-size:26px;font-weight:700;line-height:1.3;letter-spacing:-0.01em;">${escapeHtml(heading)}</h1>
-  ${spacer(10)}
-  ${intro}${cards}
-  ${spacer(26)}
-  ${divider()}
+<body style="margin:0;padding:0;word-spacing:normal;background-color:#ffffff;">
+<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">${escapeHtml(preheaderText)}${PREHEADER_PADDING}</div>
+<center>
+<!--[if mso]><table role="presentation" width="640" align="center" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
+<table role="presentation" class="container" align="center" width="640" cellpadding="0" cellspacing="0" border="0" style="width:640px;max-width:640px;margin:0 auto;background-color:#ffffff;font-family:${FONT};">
+<tr>
+<td class="content-pad" style="padding:36px 32px 28px 32px;vertical-align:top;">
+  <p class="email-eyebrow" style="color:${MUTED};display:block;font-size:13px;font-weight:600;letter-spacing:1px;line-height:1.4;margin:0;padding:0;">SubsTracker · 订阅管理</p>
   ${spacer(14)}
-  <p class="email-footer" style="margin:0;color:${MUTED};font-size:13px;line-height:1.65;text-align:center;">${escapeHtml(footerNote)}</p>
-  <p class="email-footer" style="margin:4px 0 0;color:${MUTED};font-size:13px;line-height:1.65;text-align:center;">你可以在 <strong style="color:#5F646A;font-weight:600;">设置 → 通知渠道</strong> 调整或关闭提醒。</p>
-</td></tr>
+  <p class="title" style="color:${INK};display:block;font-size:24px;font-weight:700;line-height:1.25;margin:0;padding:0;word-break:break-word;overflow-wrap:anywhere;">${escapeHtml(message.title)}</p>
+  ${spacer(16)}
+  ${intro}${hairline()}
+  ${spacer(24)}
+  ${bodyHtml}
+  ${spacer(32)}
+  ${hairline()}
+  ${spacer(16)}
+  <p class="email-footer" style="color:${MUTED};display:block;font-size:13px;line-height:1.6;margin:0;padding:0;text-align:center;">${escapeHtml(footerNote)}</p>
+  <p class="email-footer" style="color:${MUTED};display:block;font-size:13px;line-height:1.6;margin:4px 0 0;padding:0;text-align:center;">发送时间: ${escapeHtml(sentAtText)} &nbsp;|&nbsp; 当前时区: ${escapeHtml(tzDisplay)}</p>
+</td>
+</tr>
 </table>
-</td></tr>
-</table>
+<!--[if mso]></td></tr></table><![endif]-->
+</center>
 </body>
 </html>`;
 }
@@ -345,43 +429,31 @@ export function renderEmailText(message: NotificationMessage): string {
   if (!subscriptions) return message.body;
 
   const lines: string[] = [];
-  lines.push(message.metadata?.sample === true ? '邮件测试 · 示例订阅' : '订阅提醒');
-  if (message.metadata?.sample === true) {
-    lines.push('以下是示例订阅，用于预览真实提醒邮件的样式。');
-  } else {
-    lines.push('以下订阅即将到期或已过期，请及时处理续费或取消。');
-  }
+  lines.push(message.title);
+  lines.push(message.metadata?.sample === true ? SAMPLE_INTRO : REMINDER_INTRO);
   lines.push('');
 
   for (const sub of subscriptions) {
     lines.push(`${sub.name} — ${statusText(sub.daysRemaining)}`);
-    lines.push(`下次账单日：${sub.nextBillingDate}`);
-    const amount = formatAmountText(sub);
-    if (amount) lines.push(`金额：${amount}`);
-    if (sub.renewalPolicy) lines.push(`续订策略：${lookup(POLICY_LABELS, sub.renewalPolicy) ?? sub.renewalPolicy}`);
-    if (sub.category) lines.push(`分类：${lookup(CATEGORY_LABELS, sub.category) ?? sub.category}`);
-    if (sub.calendarType === 'lunar') {
-      try {
-        const lunar = solarToLunar(sub.nextBillingDate);
-        if (lunar) lines.push(`农历日期：${lunar.fullStr}`);
-      } catch {
-        // ignore invalid legacy dates in the text fallback too
-      }
+    for (const row of buildSubscriptionRows(sub)) {
+      lines.push(`${row.label}：${row.value}`);
     }
-    if (sub.notes) lines.push(`备注：${sub.notes}`);
     lines.push('');
   }
 
-  lines.push('此邮件由 SubsTracker 自动发送，请勿直接回复。');
+  const { sentAtText, tzDisplay } = resolveSendTimeMeta(message.metadata);
+  lines.push('此邮件由 SubsTracker 自动发送，请及时处理相关订阅事务。');
+  lines.push(`发送时间: ${sentAtText} | 当前时区: ${tzDisplay}`);
   return lines.join('\n');
 }
 
 /** Build the sample reminder shown by the Resend channel's "Send test" action. */
 export function buildResendTestMessage(
   now = new Date(),
-  timezone = 'Asia/Shanghai',
+  timezone = DEFAULT_TIMEZONE,
 ): NotificationMessage {
-  const today = todayYmd(now, timezone);
+  const tz = resolveTimezone(timezone);
+  const today = todayYmd(now, tz);
   const ymd = (offsetDays: number): string => addDaysYmd(today, offsetDays);
 
   const subscriptions: EmailSubscription[] = [
@@ -427,8 +499,15 @@ export function buildResendTestMessage(
   ];
 
   return {
-    title: '[SubsTracker] 测试通知（示例数据）',
+    title: '订阅管理 - 测试通知（示例数据）',
     body: '这是来自 SubsTracker 邮件渠道的测试通知，包含示例订阅数据。',
-    metadata: { type: 'channel_test', channelId: 'resend', sample: true, subscriptions },
+    metadata: {
+      type: 'channel_test',
+      channelId: 'resend',
+      sample: true,
+      timezone: tz,
+      sentAt: now.toISOString(),
+      subscriptions,
+    },
   };
 }

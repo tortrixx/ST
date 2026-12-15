@@ -29,6 +29,7 @@ export function buildSubscriptionNotificationMessage(
   sub: Subscription,
   daysRemaining: number,
   candidate?: ReminderCandidate,
+  options?: { timezone?: string; sentAt?: string },
 ): NotificationMessage {
   let statusLine: string;
   if (daysRemaining > 0) {
@@ -91,6 +92,8 @@ export function buildSubscriptionNotificationMessage(
       intervalUnit: sub.intervalUnit,
       notes: sub.notes,
       ruleKey: candidate?.ruleKey ?? 'manual_test',
+      ...(options?.timezone ? { timezone: options.timezone } : {}),
+      ...(options?.sentAt ? { sentAt: options.sentAt } : {}),
     },
   };
 }
@@ -191,6 +194,7 @@ export async function runScheduler(
             sub,
             evaluation.daysRemaining,
             candidate,
+            { timezone, sentAt: startedAt },
           );
           const results = await dispatchNotification(channels, message);
 

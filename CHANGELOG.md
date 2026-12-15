@@ -19,8 +19,8 @@
 - **亮暗主题改为跟随浏览器**：按 `prefers-color-scheme` 自动选择并监听运行中的变化（无需刷新）；移除顶栏 / 登录页的主题按钮、命令菜单的切主题入口及 `substracker_theme` 手动持久化，`theme-init.js` 在首屏前按媒体查询设置 `data-theme` 并清理旧 key；`theme-color` 按配色方案提供两套 meta。
 - **语言默认简体中文**：首次访问不再读取 `navigator.languages`（即使浏览器是 `en-US` 也显示中文）；显式 `EN / 中文` 切换仍写入 `substracker_locale`，`<html lang>`、标题、日期与图表语言同步更新。
 - **移动端 UI 打磨**：`viewport-fit=cover` + 安全区留白覆盖顶栏、底部导航和全屏弹窗；≤720px 的按钮/输入/选择器/日期触发器放大到 40–44px，输入字号 16px 以免 iOS 自动缩放；通知渠道卡片操作区换行、图表高度收敛、表格卡片操作按钮 40px、底部导航增加当前项指示线；顶栏移除主题按钮后 ≤640px 控件更宽松。
-- **Resend 邮件模板重做**：白底卡片 + 细线 + 状态胶囊的简约 HTML 版式（含纯文本回退）；结构化提醒展示下次账单日、金额/周期、续订策略、分类、农历与备注，并全部转义；`/api/notify` 等任意文本回退为普通段落；渠道测试发送「已逾期 / 今天到期 / 还有 3 天」三条示例订阅预览。
-- **Resend 邮件移动端可读性**：≤640px 时将标题 27px、订阅名 21px、正文与字段值 17px、分类标签 16px、状态胶囊 13px，收紧卡片左右留白并把 600px 容器改为 `width:100%`；桌面正文也小幅增大（字段值 15px、正文 16px）。
+- **Resend 邮件模板重做（复刻 `tortrixx/SubsTracker` Craft 风格纯白版式）**：采用 `640px` 纯白单栏编辑布局（无灰底外壳与圆角边框卡片，支持 Outlook MSO 96 DPI 兼容与隐藏摘要防重复折叠）；包含 `SubsTracker · 订阅管理` 眉标、标题、导语与顶部细线、状态胶囊（`已过期 N 天` / `今天到期` / `N 天后到期`）、固定顺序明细行（到期日期、金额、农历日期、续订策略、分类、备注）与纯文本回退；`/api/notify` 非结构化消息按普通段落渲染；页脚在 Cron、`/:id/test-notify`、Resend 渠道测试与 `/api/notify` 全链路统一展示 `发送时间` 与 `当前时区`（含 `UTC+0`/DST 格式化及无效值回退）；渠道测试发送「已过期 2 天 / 今天到期 / 3 天后到期」三条示例订阅预览。内联样式改用单引号字体栈（防止截断 `style` 属性），并保持 5 字符 HTML 转义与 `Object.hasOwn` 安全查表。
+- **Resend 邮件移动端可读性**：`@media only screen and (max-width:680px)` 下将 `640px` 容器切换为 `width:100%` 并收紧内边距为 `24px 20px`，同步适配标题（`22px`）、订阅名（`17px`）、明细标签（`78px` / `13.5px`）、明细值（`15px`）、导语（`15px`）、正文段落（`15.5px`）与页脚（`12.5px`），配合 `word-break:break-word;overflow-wrap:anywhere` 防止窄屏横向溢出。
 - 2026-12-14 首次生产部署：浏览器 OAuth 登录 → 远程 D1 迁移 → 构建 → `wrangler deploy`；部署后立即用 `BOOTSTRAP_ADMIN_PASSWORD` 完成管理员初始化并删除该 secret，管理员凭据不入仓库。
 - 删除 `742389.xyz` 原有冲突 CNAME（指向 `lady.ns.cloudflare.com`，导致 Error 1000），由 Worker 自定义域名记录接管；Zone 开启 Always Use HTTPS，并关闭 Cloudflare Web Analytics 自动注入，避免与 `script-src 'self'` CSP 冲突。
 - 生产 Cron 链路验证：临时将 `0 * * * *` 提前为每分钟触发后恢复（传播期间共 12 次运行）；实测 ntfy 超时/429 重试、第 4 次成功后的去重与真实送达，随后清理测试订阅、渠道、日志与测试备份；首个自然整点运行待 2026-12-15 00:00 CST 观察。
@@ -39,13 +39,13 @@
 - **DeepSeek + AGY 双模型协作机制**：新增根 [AGENTS.md](AGENTS.md) 与 [docs/agy-review.md](docs/agy-review.md)，约定在关键功能、复杂重构、安全敏感改动和最终交付前，由主 Agent 通过本地只读 `agy -p` 发起独立审查；明确原始需求/审查范围输入、finding 格式、1–3 轮核实修复与复审闭环及质量门禁，并在贡献指南与 PR 模板中接入审查记录。
 - **README 重构为产品首页**：精简为项目头部、产品预览、核心特性、Cloudflare 快速部署、本地开发和文档入口；徽章仅保留 CI、Release、License、Cloudflare；长表格、架构图、安全清单、快捷键与测试指标归口到 docs（README 不再记录测试数量）。
 - README 增加线上实例入口、自定义域名部署前置与初始化提醒；ROADMAP 新增生产实例状态；部署 workflow 的 Token 权限注释与校验提示同步更新。
-- 对齐主题跟随浏览器、默认中文与移动端优化的说明：更新 README、`docs/guide.md`、`docs/architecture.md`、`docs/development.md`、`docs/lessons-learned.md` 与 PR 模板检查项，并重生成 `docs/assets/` 的 6 张界面截图。
-- 更新渠道测试说明：Resend 发件域名/邮箱校验（启用保存与测试；旧备份兼容）、`User-Agent` 与 HTML 模板、渠道发送测试的三条示例订阅；新增 `docs/assets/email-preview.png` 邮件预览截图。
+- 对齐主题跟随浏览器、默认中文与移动端优化的说明：更新 README、`docs/guide.md`、`docs/architecture.md`、`docs/development.md`、`docs/lessons-learned.md` 与 PR 模板检查项；以浅色主题重新生成 `docs/assets/` 的 6 张产品预览截图（`overview-zh.png`、`new-subscription.png`、`analytics.png`、`settings-channels.png`、`mobile-zh.png`、`overview-en.png`）并更新 README 截图描述。
+- 更新渠道与邮件文档：对齐 `docs/guide.md` 与 `docs/api.md` 中的 Resend 域名/邮箱校验、`User-Agent`、Craft 风格纯白模板与 `<=680px` 响应式排版、测试示例状态文案（`已过期 / 今天到期 / 3 天后到期`）及 `/api/notify` 时区元数据说明，并重新生成桌面端与手机端邮件预览截图（`docs/assets/email-preview.png`、`docs/assets/email-mobile.png`）。
 
 ### Tests
 
 - 新增 `tests/client/i18n.test.ts`（4 个用例）：默认简体中文（即使浏览器为英文）、存储偏好、非法值回退、显式切换持久化。
-- 新增 `tests/worker/resend-email.test.ts`（19 个用例）：HTML/纯文本模板与转义、农历/状态胶囊/示例邮件、Resend 请求头（含 User-Agent）与载荷、失败提示本地化、旧 metadata 兼容、样例时区与分类原型键、邮箱校验（启用 PUT / 测试）；当前 Vitest 基线 15 个文件 / 139 个用例。
+- 新增 `tests/worker/resend-email.test.ts`（24 个用例）：HTML/纯文本模板与 5 字符转义、单引号字体栈、隐藏摘要去重、时区偏移格式化（含 `UTC+0` / DST 与无效值回退）、农历行序与异常/越界农历日期回退、`fromName` 反斜杠与双引号转义、状态胶囊/示例邮件、Resend 请求头（含 User-Agent）与载荷、失败提示本地化、旧 metadata 兼容、分类/策略 `Object.prototype` 防护、邮箱校验（启用 PUT / 测试）以及 `runScheduler` / `test-notify` / `/api/notify` 端到端投递；当前 Vitest 基线 15 个文件 / 144 个用例。
 - Playwright（当前 10 个用例，A–J）：上下文使用 `locale: 'en-US'` 与 `colorScheme: 'dark'`，覆盖默认中文、`prefers-color-scheme` 明暗两态与运行中即时切换、旧 `substracker_theme` 清理、手动主题入口移除；移动端断言 40px 触摸目标、堆叠渠道卡片与 320px 无横向溢出；I 用例覆盖密钥字段的自动填充 opt-out 属性、`clearSecrets` 随测试发送与保存/清理流程；B 用例新增分类/货币下拉打开过程无滚动高度增长、无 `data-cloth` 的断言；J 用例逐帧验证手风琴无横向溢出/无 cloth、无 DatePicker 幽灵高度，覆盖新建与编辑、设置确认 Dialog 的焦点/Escape/居中，以及 390px 下非空日志表格的内部滚动与 Tabs 无 cloth；G 补充手机宽度手风琴断言，D 补充命令菜单无 cloth 与同 tick 关→开断言；J 还校验确认 Dialog 40ms 内 Escape→Enter 快速重开仍可见且焦点在取消按钮、收起态手风琴高度=触发按钮、Toast 无 cloth 且能销毁。
 
 ## [4.0.0] - 2026-12-14

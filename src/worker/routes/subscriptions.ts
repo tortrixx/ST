@@ -770,12 +770,16 @@ subscriptionRoutes.post('/:id/test-notify', async (c) => {
     return c.json({ error: 'Subscription not found', code: 'NOT_FOUND' }, 404);
   }
 
-  const today = todayYmd(new Date(), settings.timezone);
+  const now = new Date();
+  const today = todayYmd(now, settings.timezone);
   const daysRemaining = diffCalendarDays(today, sub.nextBillingDate);
-  const message = buildSubscriptionNotificationMessage(sub, daysRemaining);
+  const message = buildSubscriptionNotificationMessage(sub, daysRemaining, undefined, {
+    timezone: settings.timezone,
+    sentAt: now.toISOString(),
+  });
   const results = await dispatchNotification(channels, message);
 
-  const nowIso = new Date().toISOString();
+  const nowIso = now.toISOString();
   for (const res of results) {
     await insertDeliveryLog(c.env.DB, {
       id: crypto.randomUUID(),
