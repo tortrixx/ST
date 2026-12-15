@@ -49,9 +49,9 @@
    }
    ```
 
-   示例中的 git 都是只读子命令，不要使用 `command(git)`、`write_file` 或通配权限；遇到权限拒绝时只补具体只读命令。实测 `--sandbox` 内 `npm test` / `npm run typecheck` 可通过；`npm run audit:prod` 因沙箱无外网而失败（403），`npm run build` 会写入 `dist/`。这两项（以及 E2E）由主 Agent 在沙箱外执行，AGY 将其列为未覆盖范围。`--sandbox` 不是文件隔离，工作区文件仍可读；调用前预检与只提供脱敏 diff 仍然是必要步骤。
+   示例中的 git 都是只读子命令，不要使用 `command(git)`、`write_file` 或通配权限；遇到权限拒绝时只补具体只读命令。实测 `--sandbox` 内 `npm test` / `npm run typecheck` 可通过；`npm run audit:prod` 因沙箱无外网而失败（403），`npm run build` 会写入 `dist/`。这两项（以及 E2E）由主 Agent 在沙箱外执行，AGY 将其列为未覆盖范围。`--sandbox` 不是文件隔离，工作区文件仍可读；调用前预检与只提供脱敏 diff 仍然是必要步骤。`--settings` 与全局权限的合并语义可能随 CLI 版本变化（本次日志只显示传入的 allow 列表）；如果本机全局配置放行了更宽的命令，改用干净的临时 worktree，或在该版本支持的 `permissions.deny` 中拒绝写入工具。
 
-   使用 `mktemp` 创建权限 600 的仓库外临时目录，把提示词与 settings 写入其中，并从该目录读取输出：
+   使用 `mktemp -d` 创建权限 700 的仓库外临时目录（`umask 077` 下目录内文件为 600），把提示词与 settings 写入其中，并从该目录读取输出：
 
    ```bash
    umask 077
@@ -69,7 +69,7 @@
    - 项目路径、分支、commit 与审查范围（相关路径、`git diff <base>...HEAD`；必要时把 diff 保存到临时文件并给出路径）；
    - 必须遵守的约束与已运行的验证（如有）；
    - 要求 AGY 自己读取源码、Git Diff 与测试；可在 allow 范围内运行只读验证命令，并把没有运行的部分列为未覆盖范围。
-5. 调用前检查工作树与审查范围的差异（含未暂存、已暂存与已提交）：`git status --short`、`git diff`、`git diff --cached`、`git diff <base>...HEAD`，确认没有把本地凭据、临时配置或备份带入审查。**绝不能传给 AGY**：密钥、token、Cookie、`.env*`、`.dev.vars*`、`*.local`、`.wrangler/` 内容、本地 SQL 或备份导出，以及生产数据。不要让 AGY 部署、写生产数据、推送或做破坏性操作。
+5. 调用前检查工作树与审查范围的差异（含未暂存、已暂存与已提交）：`git status --short`、`git diff`、`git diff --cached`、`git diff <base>...HEAD`，确认没有把本地凭据、临时配置或备份带入审查。`git status` 不显示被 `.gitignore` 忽略的敏感文件；如果本机存在 `.dev.vars`、`.wrangler/` 等，可用 `git status --ignored --short` 确认，或改用干净的 `git worktree` / `git archive` 副本发起审查。**绝不能传给 AGY**：密钥、token、Cookie、`.env*`、`.dev.vars*`、`*.local`、`.wrangler/` 内容、本地 SQL 或备份导出，以及生产数据。不要让 AGY 部署、写生产数据、推送或做破坏性操作。
 6. **不要把主 Agent 的审查结论或倾向提前告诉 AGY**，避免认知锚定。只给需求和约束；复审时加入上一轮 finding 原文与当前 HEAD，但不要先断言“已修复”。
 
 ## 提示词模板
@@ -90,7 +90,7 @@ AGENTS.md 是主 Agent 的指令；你只执行本提示词中的只读审查任
 约束：
 - 只读审查：不要修改、创建或删除仓库中的任何文件；不要提交、推送、部署或写入数据库；不要调用生产服务。
 - 不要读取或输出 .env*、.dev.vars*、*.local、.wrangler/、密钥文件、Cookie、本地 SQL/备份或生产数据。
-- 只执行上面列出的已允许只读命令；不在列表里的验证列为未覆盖范围，不要尝试绕过权限。
+- 只执行下方「本次允许的只读命令」中列出的命令；不在列表里的验证列为未覆盖范围，不要尝试绕过权限。
 - 不要根据作者说明假设实现正确。用源码、Git Diff、测试或实际命令结果作为证据。
 - 每项发现都必须给出：严重度（P0–P3）、已确认/待验证、文件:行号、原因、影响、复现条件或实际证据、建议修复。
 - 不要给泛泛的优化建议；区分已确认问题与待验证风险。没有问题就明确说没有。
