@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { isValidTimezone } from '../../domain/index';
 import type { ChannelId } from '../../domain/types';
 import type { AppEnv } from '../env';
 import { constantTimeEqual, sha256Hex } from '../auth/crypto';
@@ -108,10 +109,13 @@ thirdPartyRoutes.post('/notify', async (c) => {
     }
   }
 
+  const rawTimezone = settingsMap.get('timezone') ?? 'Asia/Shanghai';
+  const timezone = isValidTimezone(rawTimezone) ? rawTimezone : 'Asia/Shanghai';
+  const sentAt = new Date().toISOString();
   const channels = await listChannels(c.env.DB);
   const results = await dispatchNotification(
     channels,
-    { title, body: messageText, metadata: { source: 'third_party_api' } },
+    { title, body: messageText, metadata: { source: 'third_party_api', timezone, sentAt } },
     filterChannelIds,
   );
 

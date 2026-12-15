@@ -82,7 +82,7 @@
 |---|---|---|---|
 | GET | `/api/channels` | 会话 | `{items}`，固定顺序返回全部 11 个渠道。密钥字段统一替换为 `********`，另给 `secretFields` 与 `hasSecret{field:boolean}`；未配置渠道返回默认值 |
 | PUT | `/api/channels/:id` | 会话 | body：`enabled?`(严格布尔)、`config?`(对象)、`clearSecrets?`(密钥字段名数组)。非密钥字段与已有配置合并；密钥字段为空或等于 `********` 时保留旧值，`clearSecrets` 中的字段被清空；布尔配置项必须传布尔；Resend 启用（`enabled:true`）时非空 `fromEmail` / `toEmail` 必须是合法邮箱（空值可保存为草稿；关闭状态的旧值可保存以便停用/修复）。所有 URL 字段做 SSRF 校验（含 DoH）。返回 `{channel}`（同样掩码）；未知渠道 404；SSRF 失败 400 `SSRF_BLOCKED`；邮箱格式 400 `VALIDATION_ERROR` |
-| POST | `/api/channels/:id/test` | 会话 | body 可为空或 `{config?, clearSecrets?}`（可测试未保存草稿，按合并规则处理密钥和清除意图）。直接向该渠道发送一条测试消息，**不要求 enabled、不写投递日志**；Resend 用「已逾期 / 今天到期 / 还有 3 天」三条示例订阅渲染 HTML 模板。返回 `{ok, channelId, error?, responseExcerpt?}`（发送失败仍是 200） |
+| POST | `/api/channels/:id/test` | 会话 | body 可为空或 `{config?, clearSecrets?}`（可测试未保存草稿，按合并规则处理密钥和清除意图）。直接向该渠道发送一条测试消息，**不要求 enabled、不写投递日志**；Resend 传入当前时间与设置中的 `timezone`，用「已过期 / 今天到期 / 3 天后到期」（`已过期 2 天` / `今天到期` / `3 天后到期`）三条示例订阅渲染纯白 HTML 模板与纯文本回退。返回 `{ok, channelId, error?, responseExcerpt?}`（发送失败仍是 200） |
 
 ## 日志
 
@@ -124,7 +124,7 @@ curl -X POST https://your-worker.example.com/api/notify \
 - 鉴权：只接受 `Authorization: Bearer <token>`（不支持查询参数/路径传令牌）；D1 中只存令牌的 SHA-256，常量时间比较；未配置或错误返回 401 `UNAUTHORIZED`。限流 120 次/分钟/IP（先于鉴权计数）。
 - body：`message` 必填非空字符串（≤4000）；`title` 可选（默认 `SubsTracker Notification`，≤200）；`channelIds` 可选数组（≤32 项），只向其中**已启用**的渠道发送。`channelIds` 为 `[]` 时明确表示"不发任何渠道"（返回 `ok:false`、`results:[]`）；省略则发往全部已启用渠道。非法渠道 ID、超长字段或过多渠道 ID 返回 400 `VALIDATION_ERROR`。
 - 响应：`{ok, sentCount, failedCount, results[{channelId,status,error?,responseExcerpt?}]}`；即使全部失败也是 200，`ok` 表示至少一个成功。每次投递写一条 `ruleKey='third_party_api'` 的日志（`subscriptionId:null`）。
-- 发送走与 Cron 相同的渠道适配器、脱敏、超时与 SSRF 保护。
+- 发送走与 Cron 相同的渠道适配器、脱敏、超时与 SSRF 保护，并向渠道传入 `metadata`（`source: 'third_party_api'`、设置中的 `timezone` 与 `sentAt`）；Resend 会将正文渲染为纯白段落版式并在页脚展示发送时间与时区。
 
 ## SSRF 与脱敏行为
 

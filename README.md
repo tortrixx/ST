@@ -26,16 +26,16 @@
 ## 产品预览
 
 <p align="center">
-  <img src="docs/assets/overview-zh.png" width="100%" alt="SubsTracker 订阅总览：到期状态、续费周期、金额与月度支出" />
+  <img src="docs/assets/overview-zh.png" width="100%" alt="SubsTracker 订阅总览（浅色主题）：到期状态、续费周期、金额与月度支出" />
 </p>
 
-<p align="center"><sub>订阅总览：到期状态、续费周期与月度支出</sub></p>
+<p align="center"><sub>订阅总览（浅色主题）：到期状态、续费周期与月度支出</sub></p>
 
 <table>
   <tr>
-    <td width="33.33%"><img src="docs/assets/new-subscription.png" alt="新建订阅弹窗" /></td>
-    <td width="33.33%"><img src="docs/assets/analytics.png" alt="分析：现金流与分类支出" /></td>
-    <td width="33.33%"><img src="docs/assets/settings-channels.png" alt="通知渠道设置" /></td>
+    <td width="33.33%"><img src="docs/assets/new-subscription.png" alt="新建订阅弹窗（浅色主题）" /></td>
+    <td width="33.33%"><img src="docs/assets/analytics.png" alt="分析：现金流与分类支出（浅色主题）" /></td>
+    <td width="33.33%"><img src="docs/assets/settings-channels.png" alt="通知渠道设置（浅色主题）" /></td>
   </tr>
   <tr>
     <td align="center"><sub>新建订阅</sub></td>
