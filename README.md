@@ -13,7 +13,7 @@
   <img src="https://img.shields.io/badge/Node-22-339933?logo=nodedotjs&logoColor=white" alt="Node 22" />
   <img src="https://img.shields.io/badge/React-19-61dafb?logo=react&logoColor=111111" alt="React 19" />
   <img src="https://img.shields.io/badge/Cloudflare-Workers%20%2B%20D1-f38020?logo=cloudflare&logoColor=white" alt="Cloudflare Workers + D1" />
-  <img src="https://img.shields.io/badge/tests-116%20Vitest%20%2B%208%20Playwright-2ea44f" alt="Tests: 116 Vitest + 8 Playwright" />
+  <img src="https://img.shields.io/badge/tests-120%20Vitest%20%2B%208%20Playwright-2ea44f" alt="Tests: 120 Vitest + 8 Playwright" />
   <img src="https://img.shields.io/badge/i18n-EN%20%2F%20%E4%B8%AD%E6%96%87-111111" alt="i18n: EN / 中文" />
 </p>
 
@@ -59,7 +59,7 @@
 | 双轨提醒 | 提前偏移 0–365 天（最多 10 个，默认 7/3/1/0），摘要窗口 `localHour >= digestHour` 起当天可补发并去重；逾期重复 1–168 小时（默认关闭），按小时桶发送。 |
 | 通知渠道 | Telegram、Bark、NotifyX、Webhook、企业微信、Resend、Gotify、ServerChan、PushPlus、ntfy、WPush；单渠道测试、密钥只写、响应脱敏。 |
 | 分析与统计 | MRR / ARR、本月/本年实付、未来 7/30 天现金流、分类 MRR/ARR；11 种币种，汇率 24h 缓存并标注 `live` / `cache` / `fallback`。 |
-| 界面与 i18n | 黑白双主题、居中弹窗、`⌘K` 命令菜单、快捷键、完整 EN / 中文切换（跟随浏览器语言并记住选择）、≤920px 底部导航、≤720px 卡片列表与全屏弹窗。 |
+| 界面与 i18n | 亮暗主题跟随浏览器/系统 `prefers-color-scheme` 自动切换；默认中文，EN / 中文切换并记住选择；居中弹窗、`⌘K` 命令菜单、快捷键；≤920px 底部导航、≤720px 卡片列表与全屏弹窗，移动端安全区与触摸目标适配。 |
 | 备份与恢复 | `version: 4` JSON 备份，合并 / 替换两种模式；恢复前整批校验；默认不含渠道密钥；不涉及管理员凭据、令牌与日志。 |
 | 运维与集成 | 第三方 `POST /api/notify` 触发、投递与调度日志、单管理员原子初始化、登出/改密即吊销会话、SSRF 与请求体校验。 |
 
@@ -105,13 +105,14 @@ npx wrangler deploy                      # 静态资源 + API + 每小时 Cron +
 | `npm run e2e` | Playwright 浏览器 E2E：自动构建并在 `127.0.0.1:8788` 启动隔离 Worker（`.wrangler/e2e-<port>` 独立 D1） |
 | `npm run e2e:headed` / `e2e:report` / `e2e:install` | 有头调试 / 打开 HTML 报告 / 安装 Playwright Chromium（CI 用；本地 Chrome 可跳过） |
 
-质量基线：Vitest **13 个文件 / 116 个用例**；Playwright **8 个用例**（A–H，约 45–55 秒）。CI 的 `quality` job 依次跑生产依赖审计、typecheck、单测与构建，`e2e` job 跑浏览器 E2E；所有 GitHub Actions 固定到 commit SHA。本地 Cron 手动触发、`.dev.vars`、迁移与排障见 [docs/development.md](docs/development.md)。
+质量基线：Vitest **14 个文件 / 120 个用例**；Playwright **8 个用例**（A–H，约 45–55 秒）。CI 的 `quality` job 依次跑生产依赖审计、typecheck、单测与构建，`e2e` job 跑浏览器 E2E；所有 GitHub Actions 固定到 commit SHA。本地 Cron 手动触发、`.dev.vars`、迁移与排障见 [docs/development.md](docs/development.md)。
 
 ## 语言与快捷键
 
-- 顶栏 `EN / 中文` 切换；首次跟随浏览器语言（`zh*` → 中文），选择保存在 `localStorage`；日期、金额、分类、图表、日期选择器与渠道名同步切换。
+- 默认简体中文；顶栏 `EN / 中文` 切换并记住选择（`localStorage` 的 `substracker_locale`）；日期、金额、分类、图表、日期选择器与渠道名同步切换。
+- 亮暗主题跟随浏览器 / 系统的 `prefers-color-scheme` 自动切换，运行中修改系统外观也会即时生效；无手动主题按钮。
 - `⌘K` / `Ctrl+K` 打开命令菜单；`G` 后按 `O` / `A` / `L` / `S` 前往总览 / 分析 / 活动日志 / 设置；`N` 新建订阅；`Esc` 关闭弹窗或菜单；`⌘/Ctrl+Enter` 在任意弹窗中保存（订阅与渠道配置）。
-- ≤920px 切换为底部导航，≤720px 表格变卡片、弹窗全屏。完整规则见 [docs/guide.md](docs/guide.md)。
+- ≤920px 切换为底部导航，≤720px 表格变卡片、弹窗全屏；移动端适配刘海安全区、放大触摸目标并堆叠渠道操作区。完整规则见 [docs/guide.md](docs/guide.md)。
 
 ## 架构一览
 
@@ -126,7 +127,7 @@ flowchart LR
   W -->|DoH / 汇率| N[Cloudflare DoH · frankfurter.dev]
 ```
 
-一个 Worker 同时托管 SPA 静态资源、REST API 与每小时 Cron；D1 的 8 张表覆盖订阅、付款流水、渠道、提醒去重、投递日志、调度记录、设置与汇率缓存。静态资源响应由 Worker 附加 CSP、`X-Frame-Options: DENY`、HSTS（仅 HTTPS）等安全头；首屏主题脚本外置在 `public/theme-init.js` 以满足 `script-src 'self'`。领域逻辑（日期、农历、计费、提醒、货币）集中在 `src/domain/`，可在 Node 下独立测试。详见 [docs/architecture.md](docs/architecture.md)。
+一个 Worker 同时托管 SPA 静态资源、REST API 与每小时 Cron；D1 的 8 张表覆盖订阅、付款流水、渠道、提醒去重、投递日志、调度记录、设置与汇率缓存。静态资源响应由 Worker 附加 CSP、`X-Frame-Options: DENY`、HSTS（仅 HTTPS）等安全头；首屏主题脚本外置在 `public/theme-init.js`（按 `prefers-color-scheme` 在首屏前设置 `data-theme`）以满足 `script-src 'self'`。领域逻辑（日期、农历、计费、提醒、货币）集中在 `src/domain/`，可在 Node 下独立测试。详见 [docs/architecture.md](docs/architecture.md)。
 
 | 路径 | 内容 |
 |---|---|

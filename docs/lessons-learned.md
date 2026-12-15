@@ -97,7 +97,7 @@
 
 - SPA/静态资源：`Content-Security-Policy`（`default-src 'self'`、`script-src 'self'`、`style-src 'self' 'unsafe-inline'`、`img-src 'self' data:`、`font-src 'self' data:`、`connect-src 'self'`、`object-src 'none'`、`base-uri 'self'`、`form-action 'self'`、`frame-ancestors 'none'`）、`X-Frame-Options: DENY`、`Permissions-Policy`、`Cross-Origin-Resource-Policy: same-origin`、`nosniff`、`no-referrer`；HTTPS 下加 `Strict-Transport-Security`。
 - API 响应：`X-Frame-Options`、`Permissions-Policy`、`Cache-Control: no-store` 与 `nosniff`/`no-referrer`；超限请求体的 413 也带安全头。
-- **首屏主题脚本从 `index.html` 内联 `<script>` 外置为 `public/theme-init.js`**，这样 `script-src 'self'` 不需要放开 `'unsafe-inline'`，也避免首屏深色闪烁；`style-src` 仍保留 `'unsafe-inline'`（React 内联样式与画布/图表组件需要），这是**有意的放宽项**，写在文档里而不是假装没有。
+- **首屏主题脚本从 `index.html` 内联 `<script>` 外置为 `public/theme-init.js`**，这样 `script-src 'self'` 不需要放开 `'unsafe-inline'`，也避免首屏主题闪烁；`style-src` 仍保留 `'unsafe-inline'`（React 内联样式与画布/图表组件需要），这是**有意的放宽项**，写在文档里而不是假装没有。
 - 包装静态资源响应时注意 204/304 不能带 body；HSTS 用请求 URL 判断 HTTPS，不信任 `X-Forwarded-Proto`；本地 HTTP E2E 断言**不发送** HSTS，防止把开发环境行为写错。
 
 **教训**：
@@ -219,11 +219,19 @@
 - **AuthGate** 加 `noValidate`，用本地化校验代替浏览器原生英文气泡（`a508e0e`）。
 - **DataTable 空态操作** 通过 `onRender` 绑定；否则"清除筛选"在空工作区点击无效。
 - **分析页** 在 ≤640px 把分类柱限制为最多 5 个，避免标签互相挤压；7/30 天窗口的起止日期用 `0 ≤ daysRemaining ≤ horizon`（含今天共 `horizon+1` 天）。
-- **主题** 首屏渲染前读取 `localStorage`，避免深色闪烁；`html[lang]` 与 `document.title` 随语言切换。
+- **主题** 首屏渲染前由 `theme-init.js` 读取 `prefers-color-scheme` 并设置 `data-theme`；React 侧用 `matchMedia` 订阅变化；`html[lang]` 与 `document.title` 随语言切换。
 - **登录/初始化页** 也要有语言切换（用户可能首次访问就需要中文）。
 - **新增后端错误码**（如 `PAYLOAD_TOO_LARGE`）要同时补 `src/client/lib/errors.ts` 的 code 映射、`src/client/i18n/messages/common.ts` 的中英文条目与必要的中文校验模式；否则用户会看到英文兜底文案。
 
-### 2.7 可访问性、工具条与离线态：审计里的"小问题"
+### 2.7 跟随浏览器主题与默认中文
+
+**做法**：主题只以 `prefers-color-scheme` 为源。`theme-init.js` 在首屏前设置 `data-theme`，`useSystemTheme()` 用 `matchMedia` 订阅运行中的变化；移除 `substracker_theme` 手动覆盖，并在首屏清掉旧 key。语言把 `DEFAULT_LOCALE` 固定为 `zh`，只有用户明确切换后才写 `substracker_locale`，不再读取 `navigator.languages`。
+
+**测试**：Playwright 上下文故意用 `locale: 'en-US'` 证明默认中文不依赖浏览器语言，用 `colorScheme: 'dark'` + `emulateMedia({ colorScheme: 'light' })` 验证两种主题与不刷新即时切换；移动端用例另外断言 40px 触摸目标与 320px 无横向溢出。
+
+**规则**：自动偏好要有单一事实来源（媒体查询），不要把"曾经保存过的手动值"当作当前偏好；默认值测试要用与默认值相反的浏览器 locale，避免巧合通过。
+
+### 2.8 可访问性、工具条与离线态：审计里的"小问题"
 
 第二轮前端审计把体验问题压成可复现证据，修复如下：
 
@@ -279,7 +287,7 @@ E2E 用例 C 的偶发失败最终定位到两个真实产品问题（焦点抢�
 
 ### 3.5 测试基线与文档同步
 
-当前基线：Vitest **13 个文件 / 116 个用例**（`tests/domain` 5 文件、`tests/worker` 6 文件、`tests/acceptance` 2 文件）；Playwright **8 个用例**（A–H）。测试数量会随审计修复继续增长：**以 `README.md` 与 `docs/development.md` 的"质量基线/当前基线"和 CI 输出为准**；增删测试时同步更新这两处、`CHANGELOG.md` 与 README badge，避免在更多地方重复硬编码数字。CI 是最终事实来源。
+当前基线：Vitest **14 个文件 / 120 个用例**（`tests/domain` 5 文件、`tests/worker` 6 文件、`tests/acceptance` 2 文件、`tests/client` 1 文件）；Playwright **8 个用例**（A–H）。测试数量会随审计修复继续增长：**以 `README.md` 与 `docs/development.md` 的"质量基线/当前基线"和 CI 输出为准**；增删测试时同步更新这两处、`CHANGELOG.md` 与 README badge，避免在更多地方重复硬编码数字。CI 是最终事实来源。
 
 ### 3.6 本地 SQLite ≠ 生产 D1：LIKE 与查询预算
 

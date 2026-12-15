@@ -24,8 +24,8 @@
 ## Browser verification
 
 - [ ] Verified in a real browser (Chrome) locally or via CI e2e
-- [ ] Desktop layout checked (1440px) — centered modals, tables, filters, command menu (⌘K / Ctrl+K), G-shortcuts, N, theme toggle
-- [ ] Mobile layout checked (390×844) — bottom nav, stacked card table, no horizontal overflow, fullscreen dialogs
+- [ ] Desktop layout checked (1440px) — centered modals, tables, filters, command menu (⌘K / Ctrl+K), G-shortcuts, N, system theme (light + dark via `prefers-color-scheme`)
+- [ ] Mobile layout checked (390×844) — bottom nav, stacked card table, no horizontal overflow, fullscreen dialogs, touch targets & safe areas
 - [ ] No new console errors / unhandled promise rejections
 
 ## Screenshots (UI changes)

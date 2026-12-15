@@ -470,6 +470,7 @@ body {
   position: sticky;
   top: 0;
   z-index: 30;
+  padding-top: env(safe-area-inset-top);
   background: var(--fabric-page);
   border-bottom: 1px solid var(--fabric-hairline);
 }
@@ -477,7 +478,8 @@ body {
 .st-topbar__inner {
   max-width: 1240px;
   margin: 0 auto;
-  padding: 0 24px;
+  padding-right: max(24px, env(safe-area-inset-right));
+  padding-left: max(24px, env(safe-area-inset-left));
   height: 68px;
   display: flex;
   align-items: center;
@@ -732,7 +734,7 @@ body {
   width: 100%;
   max-width: 1240px;
   margin: 0 auto;
-  padding: 28px 24px 64px;
+  padding: 28px max(24px, env(safe-area-inset-right)) 64px max(24px, env(safe-area-inset-left));
   display: flex;
   flex-direction: column;
   gap: 22px;
@@ -1101,7 +1103,8 @@ body {
   min-height: 100vh;
   display: grid;
   place-items: center;
-  padding: 24px;
+  padding: max(24px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right))
+    max(24px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left));
   background: var(--fabric-page);
   overflow-x: clip;
 }
@@ -1609,7 +1612,8 @@ dialog.st-modal[open] {
   min-height: 100vh;
   display: grid;
   place-items: center;
-  padding: 24px;
+  padding: max(24px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right))
+    max(24px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left));
   background: var(--fabric-page);
 }
 
@@ -1678,7 +1682,8 @@ dialog.st-modal[open] {
   }
   .st-topbar__inner {
     height: 60px;
-    padding: 0 16px;
+    padding-right: max(16px, env(safe-area-inset-right));
+    padding-left: max(16px, env(safe-area-inset-left));
     gap: 10px;
   }
   .st-topbar__left {
@@ -1697,7 +1702,8 @@ dialog.st-modal[open] {
     gap: 4px;
     align-items: stretch;
     justify-content: space-around;
-    padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
+    padding: 6px max(8px, env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom))
+      max(8px, env(safe-area-inset-left));
     background: var(--fabric-surface);
     border-top: 1px solid var(--fabric-hairline);
   }
@@ -1705,7 +1711,7 @@ dialog.st-modal[open] {
     all: unset;
     box-sizing: border-box;
     flex: 1 1 0;
-    min-height: 52px;
+    min-height: 56px;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -1717,6 +1723,7 @@ dialog.st-modal[open] {
     font-weight: 500;
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
+    position: relative;
   }
   .st-mobile-nav__btn .icon {
     width: 20px;
@@ -1726,6 +1733,17 @@ dialog.st-modal[open] {
     color: var(--fabric-text);
     background: var(--fabric-tint);
     font-weight: 600;
+  }
+  .st-mobile-nav__btn[aria-current="page"]::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 50%;
+    width: 22px;
+    height: 2px;
+    margin-left: -11px;
+    border-radius: 2px;
+    background: var(--fabric-text);
   }
   .st-mobile-nav__btn:focus-visible {
     box-shadow: var(--fabric-ring);
@@ -1814,13 +1832,15 @@ dialog.st-modal[open] {
     box-shadow: none;
   }
   .st-modal__head {
-    padding: 14px 16px 12px;
+    padding: calc(14px + env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 12px
+      max(16px, env(safe-area-inset-left));
   }
   .st-modal__body {
-    padding: 14px 16px 18px;
+    padding: 14px max(16px, env(safe-area-inset-right)) 18px max(16px, env(safe-area-inset-left));
   }
   .st-modal__foot {
-    padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+    padding: 12px max(16px, env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom))
+      max(16px, env(safe-area-inset-left));
   }
   .st-modal__hint {
     display: none;
@@ -1830,6 +1850,10 @@ dialog.st-modal[open] {
   }
   .st-modal__foot-actions .fui-btn {
     flex: 1 1 auto;
+  }
+  .st-modal__close {
+    width: 40px;
+    height: 40px;
   }
   .st-form-section {
     padding: 14px;
@@ -1876,11 +1900,16 @@ dialog.st-modal[open] {
     box-shadow: none;
     background: transparent;
     color: var(--fabric-text-mid);
+    overflow-wrap: anywhere;
   }
   .st-shell .dt.fui-data-table .dt__table tbody tr td:nth-child(1) {
     grid-column: 1;
     grid-row: 1;
     min-width: 0;
+  }
+  .st-shell .dt.fui-data-table .dt__table tbody tr td:nth-child(1) .st-dt-link {
+    font-size: 14px;
+    line-height: 20px;
   }
   .st-shell .dt.fui-data-table .dt__table tbody tr td:nth-child(2) {
     grid-column: 1;
@@ -1899,6 +1928,9 @@ dialog.st-modal[open] {
     justify-self: end;
     text-align: right;
   }
+  .st-shell .dt.fui-data-table .dt__table tbody tr td:nth-child(4) > .tabular:first-child {
+    font-size: 14px;
+  }
   .st-shell .dt.fui-data-table .dt__table tbody tr td:nth-child(5) {
     grid-column: 1 / -1;
     grid-row: 3;
@@ -1914,7 +1946,7 @@ dialog.st-modal[open] {
     gap: 8px;
   }
   .st-shell .dt.fui-data-table .dt__table tbody tr td .st-dt-btn {
-    height: 34px;
+    height: 40px;
     padding: 0 14px;
     font-size: 13px;
   }
@@ -1967,15 +1999,70 @@ dialog.st-modal[open] {
   }
 }
 
+/* Touch-friendly controls and denser mobile cards (phones, max-width 720px). */
+@media (max-width: 720px) {
+  .fui .fui-btn {
+    --h: 40px;
+  }
+  .fui .fui-btn--sm {
+    --h: 36px;
+    padding-right: 12px;
+    padding-left: 12px;
+  }
+  .fui .fui-btn--lg {
+    --h: 44px;
+  }
+  /* 16px fields avoid iOS Safari auto-zoom and are easier to read on a phone. */
+  .fui .input:not(textarea) {
+    height: 42px;
+    font-size: 16px;
+  }
+  .fui .input__el {
+    font-size: 16px;
+  }
+  .fui .sel,
+  .fui .sel__trigger,
+  .fui .cal,
+  .fui .cal__trigger {
+    height: 42px;
+  }
+  .fui .sel__option {
+    height: 40px;
+  }
+
+  .st-channel-card {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+  .st-channel-card > .st-row-actions {
+    width: 100%;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+  .st-channel-card__name {
+    flex-wrap: wrap;
+  }
+
+  .st-charts-grid .ch-plot {
+    height: 220px;
+  }
+  .st-charts-grid .ch-range button {
+    height: 34px;
+  }
+}
+
 @media (max-width: 640px) {
   .st-topbar__inner {
-    padding: 0 12px;
+    padding-right: max(12px, env(safe-area-inset-right));
+    padding-left: max(12px, env(safe-area-inset-left));
   }
   .st-brand__title {
     font-size: 14px;
   }
   .st-main {
-    padding: 18px 14px calc(92px + env(safe-area-inset-bottom));
+    padding: 18px max(14px, env(safe-area-inset-right)) calc(92px + env(safe-area-inset-bottom))
+      max(14px, env(safe-area-inset-left));
     gap: 18px;
   }
   .st-kpi-grid {
@@ -2017,22 +2104,22 @@ dialog.st-modal[open] {
     padding: 20px;
   }
   .st-lang__btn {
-    height: 26px;
-    min-width: 30px;
-    padding: 0 7px;
-    font-size: 11.5px;
+    height: 32px;
+    min-width: 34px;
+    padding: 0 8px;
+    font-size: 12px;
   }
   .st-icon-btn {
-    width: 34px;
-    height: 34px;
+    width: 40px;
+    height: 40px;
   }
   .st-cmd-btn {
-    width: 34px;
-    height: 34px;
+    width: 40px;
+    height: 40px;
   }
   .st-signout-btn {
-    width: 34px;
-    height: 34px !important;
+    width: 40px;
+    height: 40px !important;
   }
   .st-danger-box {
     flex-direction: column;

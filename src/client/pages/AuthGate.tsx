@@ -11,8 +11,6 @@ import { toast } from '@/components/fabricui/toast';
 
 export interface AuthGateProps {
   session: AuthSession;
-  theme: 'dark' | 'light';
-  onToggleTheme: () => void;
   onAuthenticated: () => Promise<void> | void;
 }
 
@@ -20,10 +18,9 @@ type AuthError =
   | { kind: 'key'; key: MessageKey }
   | { kind: 'api'; err: unknown; fallback: MessageKey };
 
-export function AuthGate({ session, theme, onToggleTheme, onAuthenticated }: AuthGateProps) {
+export function AuthGate({ session, onAuthenticated }: AuthGateProps) {
   const t = useT();
   const isSetup = session.setupRequired;
-  const themeLabel = theme === 'dark' ? t('theme.switchToLight') : t('theme.switchToDark');
 
   const detectedTz = React.useMemo(() => {
     try {
@@ -110,12 +107,7 @@ export function AuthGate({ session, theme, onToggleTheme, onAuthenticated }: Aut
             <span className="st-brand__mark" aria-hidden="true">ST</span>
             <span className="st-brand__title">SubsTracker</span>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <LanguageSwitch />
-            <Button variant="ghost" size="sm" onClick={onToggleTheme} title={themeLabel}>
-              {theme === 'dark' ? t('theme.light') : t('theme.dark')}
-            </Button>
-          </div>
+          <LanguageSwitch />
         </div>
 
         <div>

@@ -5,7 +5,7 @@ export type Locale = 'en' | 'zh';
 export type TranslationVars = Record<string, string | number>;
 
 export const LOCALE_STORAGE_KEY = 'substracker_locale';
-export const DEFAULT_LOCALE: Locale = 'en';
+export const DEFAULT_LOCALE: Locale = 'zh';
 
 const listeners = new Set<() => void>();
 let currentLocale: Locale = DEFAULT_LOCALE;
@@ -18,24 +18,6 @@ export function normalizeLocale(value: unknown): Locale | null {
   if (lowered === 'zh' || lowered.startsWith('zh-') || lowered.startsWith('zh_')) return 'zh';
   if (lowered === 'en' || lowered.startsWith('en-') || lowered.startsWith('en_')) return 'en';
   return null;
-}
-
-function detectBrowserLocale(): Locale {
-  try {
-    const languages =
-      typeof navigator !== 'undefined' && Array.isArray(navigator.languages) && navigator.languages.length > 0
-        ? navigator.languages
-        : typeof navigator !== 'undefined' && navigator.language
-          ? [navigator.language]
-          : [];
-    for (const candidate of languages) {
-      const normalized = normalizeLocale(candidate);
-      if (normalized) return normalized;
-    }
-  } catch {
-    // ignore privacy-mode / SSR failures
-  }
-  return DEFAULT_LOCALE;
 }
 
 function readStoredLocale(): Locale | null {
@@ -58,12 +40,11 @@ function applyDocumentLocale(locale: Locale): void {
   document.title = translate(locale, 'app.title');
 }
 
-/** Resolve the initial locale once (stored preference > browser language > English). */
+/** Resolve the initial locale once (stored preference > Simplified Chinese default). */
 export function initLocale(): Locale {
   if (initialized) return currentLocale;
   initialized = true;
-  const stored = readStoredLocale();
-  currentLocale = stored ?? detectBrowserLocale();
+  currentLocale = readStoredLocale() ?? DEFAULT_LOCALE;
   applyDocumentLocale(currentLocale);
   return currentLocale;
 }

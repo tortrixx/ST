@@ -7,11 +7,11 @@ import fs from 'node:fs';
  * D1 database (`.wrangler/e2e-<port>`). See playwright.config.ts + scripts/e2e-server.mjs.
  *
  * The suite is an ordered, single-worker (workers: 1) journey through the app:
- *   A. first-run setup (EN -> ZH -> EN, admin creation, empty Overview)
+ *   A. first-run setup (Chinese default -> EN -> ZH -> EN, admin creation, empty Overview)
  *   B. centered New-subscription modal (validation, fields, create)
  *   C. table search/status/category filters, sort, row click edit, quick renew,
  *      payment history + remove, Escape/backdrop close + focus restore, hold-to-delete
- *   D. command menu (Ctrl/Cmd+K, run New subscription, Escape), G-shortcuts, N, theme persistence
+ *   D. command menu (Ctrl/Cmd+K, run New subscription, Escape), G-shortcuts, N, live system theme
  *   E. Analytics, Logs, Settings, centered channel dialog (save + graceful test error),
  *      JSON backup download, invalid restore JSON toast
  *   F. full Chinese UI (nav, overview, modal, table, date picker, pages, persistence, back to EN)
@@ -169,6 +169,15 @@ async function signInViaApi(page: Page): Promise<void> {
 
 /** Open the Overview page with a valid session, reusing the captured cookie if it still works. */
 async function gotoOverview(page: Page): Promise<void> {
+  // Product default is Chinese. Most of this English-path suite opts into English explicitly
+  // without overwriting a choice made inside a test (test F switches language and reloads).
+  await page.addInitScript(() => {
+    try {
+      if (!localStorage.getItem('substracker_locale')) localStorage.setItem('substracker_locale', 'en');
+    } catch {
+      // ignore storage failures
+    }
+  });
   if (sessionCookies.length > 0) await page.context().addCookies(sessionCookies);
   await page.goto('/');
   const overviewBtn = page.getByTestId('new-subscription-btn');
@@ -201,7 +210,7 @@ async function panelForTab(page: Page, name: RegExp) {
 // ---------------------------------------------------------------------------
 
 test.describe('fresh install', () => {
-  test('A. setup page EN -> 中文 -> EN, create admin, land on empty Overview', async ({
+  test('A. default Chinese setup -> EN -> 中文 -> EN, create admin, land on empty Overview', async ({
     page,
     context,
   }) => {
@@ -221,23 +230,33 @@ test.describe('fresh install', () => {
     const heading = page.getByRole('heading', { level: 1 });
 
     if (freshSetup) {
-      // English is the default for an en-US browser.
-      await expect(page.locator('html')).toHaveAttribute('lang', 'en');
-      await expect(heading).toHaveText(SETUP_HEADING_EN);
-      const submitBtn = page.locator('button[type="submit"]');
-      await expect(submitBtn).toHaveText('Create admin & continue');
-      await expect(page.locator('.st-auth-card')).toContainText("No default password is pre-configured");
-
-      // Switch setup page to Chinese: heading, button, html lang + data-locale update.
-      await page.locator('button[data-locale="zh"]').click();
+      // Chinese is the default regardless of the browser language (this context is en-US).
+      expect(await page.evaluate(() => navigator.language)).toBe('en-US');
       await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
       await expect(page.locator('html')).toHaveAttribute('data-locale', 'zh');
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+      await expect(heading).toHaveText(SETUP_HEADING_ZH);
+      const submitBtn = page.locator('button[type="submit"]');
+      await expect(submitBtn).toHaveText('创建管理员并继续');
+      await expect(page.locator('.st-auth-card')).toContainText('创建管理员账号与默认账单偏好');
+      await expect(page.locator('.st-auth-card')).not.toContainText(SETUP_HEADING_EN);
+      expect(await page.evaluate(() => localStorage.getItem('substracker_locale'))).toBeNull();
+
+      // 中文 -> EN -> 中文 -> EN: heading, button and html/lang update; the choice is persisted.
+      await page.locator('button[data-locale="en"]').click();
+      await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+      await expect(page.locator('html')).toHaveAttribute('data-locale', 'en');
+      await expect(heading).toHaveText(SETUP_HEADING_EN);
+      await expect(submitBtn).toHaveText('Create admin & continue');
+      await expect(page.locator('.st-auth-card')).toContainText("No default password is pre-configured");
+      expect(await page.evaluate(() => localStorage.getItem('substracker_locale'))).toBe('en');
+
+      await page.locator('button[data-locale="zh"]').click();
+      await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
       await expect(heading).toHaveText(SETUP_HEADING_ZH);
       await expect(submitBtn).toHaveText('创建管理员并继续');
-      await expect(page.locator('.st-auth-card')).not.toContainText(SETUP_HEADING_EN);
-      await expect(page.locator('.st-auth-card')).toContainText('创建管理员账号与默认账单偏好');
 
-      // Back to English before creating the account.
+      // Continue in English before creating the account.
       await page.locator('button[data-locale="en"]').click();
       await expect(page.locator('html')).toHaveAttribute('lang', 'en');
       await expect(heading).toHaveText(SETUP_HEADING_EN);
@@ -269,6 +288,8 @@ test.describe('fresh install', () => {
         type: 'note',
         description: 'Workspace already initialized; signed in instead of re-running the setup form',
       });
+      await page.locator('button[data-locale="en"]').click();
+      await expect(page.locator('html')).toHaveAttribute('lang', 'en');
       await loginInput.fill(ADMIN.username);
       await page.locator('input[type="password"]').fill(ADMIN.password);
       await page.locator('button[type="submit"]').click();
@@ -589,7 +610,7 @@ test.describe('authenticated app', () => {
     expect((await apiListSubscriptions(page)).some((s) => s.name === 'Paused Tool')).toBe(false);
   });
 
-  test('D. command menu (Ctrl/Cmd+K, run New subscription, Escape), G/N shortcuts, theme persistence', async ({
+  test('D. command menu (Ctrl/Cmd+K, run New subscription, Escape), G/N shortcuts, system theme', async ({
     page,
   }) => {
     const cmd = page.locator('.cmd');
@@ -667,26 +688,27 @@ test.describe('authenticated app', () => {
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
 
-    // 7) Theme toggle flips data-theme, persists in localStorage, survives reload.
+    // 7) Theme follows the browser colour scheme live; there is no manual override to drift from it.
     const html = page.locator('html');
     await expect(html).toHaveAttribute('data-theme', 'dark');
-    await page.getByTestId('theme-toggle').click();
+    await expect(page.getByTestId('theme-toggle')).toHaveCount(0);
+    await page.evaluate(() => localStorage.setItem('substracker_theme', 'light'));
+    await page.emulateMedia({ colorScheme: 'light' });
     await expect(html).toHaveAttribute('data-theme', 'light');
-    expect(await page.evaluate(() => localStorage.getItem('substracker_theme'))).toBe('light');
     await page.reload();
     await expect(page.getByTestId('new-subscription-btn')).toBeVisible();
     await expect(html).toHaveAttribute('data-theme', 'light');
-    expect(await page.evaluate(() => localStorage.getItem('substracker_theme'))).toBe('light');
-    await page.getByTestId('theme-toggle').click();
+    expect(await page.evaluate(() => localStorage.getItem('substracker_theme'))).toBeNull();
+    await page.emulateMedia({ colorScheme: 'dark' });
     await expect(html).toHaveAttribute('data-theme', 'dark');
 
     // A tooltip shown before resizing must be removed from layout once dismissed, so its stale
     // absolute position cannot widen a narrow viewport.
-    const themeToggle = page.getByTestId('theme-toggle');
+    const tooltipTrigger = page.getByTestId('command-trigger');
     const tooltip = page.locator('.fui-tooltip').first();
     await page.mouse.move(8, 8);
     await page.waitForTimeout(150);
-    await themeToggle.hover();
+    await tooltipTrigger.hover();
     await expect(tooltip).toHaveAttribute('data-state', 'open');
     await expect(tooltip).toBeVisible();
     await page.mouse.move(8, 8);
@@ -1067,11 +1089,24 @@ test.describe('authenticated app', () => {
     // Bottom nav visible, desktop nav hidden, no horizontal page overflow.
     await expect(mobileNav).toBeVisible();
     await expect(desktopNav).toBeHidden();
+    await expect(page.getByTestId('theme-toggle')).toHaveCount(0);
     expect(await horizontalOverflow()).toBeLessThanOrEqual(1);
     const navBox = await mobileNav.boundingBox();
     expect(navBox).not.toBeNull();
     expect(navBox!.y + navBox!.height).toBeGreaterThan(830); // pinned to the bottom of the 844px viewport
     await expect(mobileNav.locator('[data-view="overview"]')).toHaveAttribute('aria-current', 'page');
+
+    // Touch targets in the mobile chrome are at least 40px (language toggle 32px high).
+    for (const selector of ['.st-cmd-btn', '.st-signout-btn']) {
+      const box = await page.locator(selector).boundingBox();
+      expect(box, selector).not.toBeNull();
+      expect(box!.width, selector).toBeGreaterThanOrEqual(40);
+      expect(box!.height, selector).toBeGreaterThanOrEqual(40);
+    }
+    const langBox = await page.locator('.st-lang__btn').first().boundingBox();
+    expect(langBox, 'language toggle').not.toBeNull();
+    expect(langBox!.height, 'language toggle').toBeGreaterThanOrEqual(32);
+    expect(langBox!.width, 'language toggle').toBeGreaterThanOrEqual(34);
 
     // Navigate with the bottom nav.
     await mobileNav.locator('[data-view="analytics"]').click();
@@ -1081,6 +1116,12 @@ test.describe('authenticated app', () => {
     await mobileNav.locator('[data-view="settings"]').click();
     await expect(h1).toHaveText('Settings');
     await expect(page.locator('.st-channel-card').first()).toBeVisible();
+    const channelCardLayout = await page.locator('.st-channel-card').first().evaluate((el) => {
+      const cs = getComputedStyle(el);
+      return { direction: cs.flexDirection, overflow: el.scrollWidth - el.clientWidth };
+    });
+    expect(channelCardLayout.direction).toBe('column');
+    expect(channelCardLayout.overflow).toBeLessThanOrEqual(1);
     expect(await horizontalOverflow()).toBeLessThanOrEqual(1);
     await mobileNav.locator('[data-view="overview"]').click();
     await expect(h1).toHaveText(OVERVIEW_HEADING_EN);
@@ -1153,6 +1194,13 @@ test.describe('authenticated app', () => {
     await expect(mobileRow).toContainText('¥12.00');
     expect(await horizontalOverflow()).toBeLessThanOrEqual(1);
     expect((await apiListSubscriptions(page)).some((s) => s.name === 'Mobile Plan')).toBe(true);
+
+    // Narrow phone (320px): still no horizontal overflow and the brand title collapses.
+    await page.setViewportSize({ width: 320, height: 844 });
+    await page.waitForTimeout(250);
+    expect(await horizontalOverflow()).toBeLessThanOrEqual(1);
+    await expect(page.locator('.st-brand__title')).toBeHidden();
+    await page.setViewportSize({ width: 390, height: 844 });
   });
 
   test('H. auth: sign out, wrong password EN + ZH, revoked old cookie, login, reload persistence', async ({

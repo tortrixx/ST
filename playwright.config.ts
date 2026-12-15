@@ -36,6 +36,7 @@ export default defineConfig({
     baseURL,
     ...(channel ? { channel } : {}),
     locale: 'en-US',
+    colorScheme: 'dark',
     timezoneId: 'Asia/Shanghai',
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',

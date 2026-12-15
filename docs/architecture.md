@@ -33,7 +33,7 @@ flowchart LR
 | `src/worker/` | `index.ts`（fetch + scheduled 入口）、`app.ts`（路由挂载、CSRF 守卫、统一错误）、`http.ts`（JSON 解析、安全响应头）、`rate-limit.ts`、`auth/`、`db/repositories.ts`（全部 SQL）、`routes/`、`notify/`（渠道元数据/适配器/脱敏/SSRF）、`scheduler.ts` |
 | `src/client/` | `main.tsx`、`App.tsx`（导航、快捷键、命令菜单、弹窗）、`api/client.ts`、`pages/`（总览/分析/日志/设置/登录）、`components/`、`i18n/`、`lib/` |
 | `src/components/fabricui/`、`src/lib/fabricui/` | 无依赖 UI 组件与其原生 JS 引擎（表格、日历、图表、命令菜单、Toast 等） |
-| `public/` | `favicon.svg` 与首屏主题脚本 `theme-init.js`（外置以满足 CSP `script-src 'self'`） |
+| `public/` | `favicon.svg` 与首屏主题脚本 `theme-init.js`（按 `prefers-color-scheme` 在首屏前设置 `data-theme`；外置以满足 CSP `script-src 'self'`） |
 | `migrations/` | D1 Schema（`0001_init.sql`）；后续变更追加新迁移 |
 | `tests/` | `domain/`、`worker/`（`mock-d1.ts` 内存 D1）、`acceptance/` |
 | `e2e/`、`scripts/` | Playwright 用例与本地隔离测试服务器脚本 |
