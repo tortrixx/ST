@@ -3,8 +3,7 @@
  */
 /*
  * Select. The calendar's trigger + overlay panel, holding a list of
- * options. The list drops open as cloth (cloth-drop.js, overlay mode) and
- * collapses plainly.
+ * options. The list opens with the same lightweight CSS transition as the calendar.
  */
 
 .sel:where(.fui-select, .fui-select *) {

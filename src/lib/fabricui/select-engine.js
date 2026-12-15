@@ -52,6 +52,7 @@ export class Select {
       canvas: root.querySelector(".sel__cloth canvas"),
       // once closed, put the highlight back on the choice, ready for the next drop
       onHidden: () => { this.#activate(this.#index(this.value)); this.veil.prerender(); },
+      cssTransition: true,
     });
 
     this.trigger.addEventListener("click", () => this.toggle());

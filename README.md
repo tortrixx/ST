@@ -13,7 +13,7 @@
   <img src="https://img.shields.io/badge/Node-22-339933?logo=nodedotjs&logoColor=white" alt="Node 22" />
   <img src="https://img.shields.io/badge/React-19-61dafb?logo=react&logoColor=111111" alt="React 19" />
   <img src="https://img.shields.io/badge/Cloudflare-Workers%20%2B%20D1-f38020?logo=cloudflare&logoColor=white" alt="Cloudflare Workers + D1" />
-  <img src="https://img.shields.io/badge/tests-138%20Vitest%20%2B%209%20Playwright-2ea44f" alt="Tests: 138 Vitest + 9 Playwright" />
+  <img src="https://img.shields.io/badge/tests-139%20Vitest%20%2B%209%20Playwright-2ea44f" alt="Tests: 139 Vitest + 9 Playwright" />
   <img src="https://img.shields.io/badge/i18n-EN%20%2F%20%E4%B8%AD%E6%96%87-111111" alt="i18n: EN / 中文" />
 </p>
 
@@ -42,6 +42,8 @@
 <p align="center"><img src="docs/assets/mobile-zh.png" width="300" alt="手机端（中文，390×844）" /></p>
 
 <p align="center"><img src="docs/assets/email-preview.png" width="520" alt="Resend 邮件模板（渠道测试的三条示例订阅）" /></p>
+
+<p align="center"><img src="docs/assets/email-mobile.png" width="260" alt="Resend 邮件模板（手机 390px，已放大主要内容字号）" /></p>
 
 ## 为什么是 SubsTracker
 
@@ -107,7 +109,7 @@ npx wrangler deploy                      # 静态资源 + API + 每小时 Cron +
 | `npm run e2e` | Playwright 浏览器 E2E：自动构建并在 `127.0.0.1:8788` 启动隔离 Worker（`.wrangler/e2e-<port>` 独立 D1） |
 | `npm run e2e:headed` / `e2e:report` / `e2e:install` | 有头调试 / 打开 HTML 报告 / 安装 Playwright Chromium（CI 用；本地 Chrome 可跳过） |
 
-质量基线：Vitest **15 个文件 / 138 个用例**；Playwright **9 个用例**（A–I，约 45–55 秒）。CI 的 `quality` job 依次跑生产依赖审计、typecheck、单测与构建，`e2e` job 跑浏览器 E2E；所有 GitHub Actions 固定到 commit SHA。本地 Cron 手动触发、`.dev.vars`、迁移与排障见 [docs/development.md](docs/development.md)。
+质量基线：Vitest **15 个文件 / 139 个用例**；Playwright **9 个用例**（A–I，约 45–55 秒）。CI 的 `quality` job 依次跑生产依赖审计、typecheck、单测与构建，`e2e` job 跑浏览器 E2E；所有 GitHub Actions 固定到 commit SHA。本地 Cron 手动触发、`.dev.vars`、迁移与排障见 [docs/development.md](docs/development.md)。
 
 ## 语言与快捷键
 

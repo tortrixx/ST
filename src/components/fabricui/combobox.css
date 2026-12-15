@@ -1,10 +1,9 @@
 /*
  * Combobox — a field you type into to find an option. Shared by every page
  * with one; combobox.js drives it (class Combobox). Built like the Select:
- * the field is the trigger, and the list hangs from behind it, dropping open
- * as cloth (cloth-drop.js) and collapsing plainly. While you type, the list
- * filters in place (the cloth steps aside first, so it never shows a stale
- * list) and the matched letters are lit.
+ * the field is the trigger, and the list hangs from behind it, opening with a
+ * lightweight CSS opacity/translate transition (no WebGL). While you type, the
+ * list filters in place and the matched letters are lit.
  *
  * Single: pick one (the field shows it). Multiple: picks become chips in
  * the field; Backspace in an empty field takes the last one off.

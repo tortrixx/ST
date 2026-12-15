@@ -304,6 +304,29 @@ body {
   overscroll-behavior: contain;
 }
 
+/* Select / Combobox use the same cheap opacity+translate transition as the calendar (the
+ * WebGL cloth stage extended modal scroll areas and caused a layout jump while opening). */
+.fui .sel.fui-select .sel__body,
+.fui .cb.fui-combobox .cb__body {
+  opacity: 0;
+  transform: translateY(-4px);
+  transition: opacity 140ms var(--fabric-ease-out), transform 140ms var(--fabric-ease-out), visibility 0s linear 140ms;
+}
+
+.fui .sel.fui-select[data-visible] .sel__body,
+.fui .cb.fui-combobox[data-visible] .cb__body {
+  opacity: 1;
+  transform: translateY(0);
+  transition: opacity 140ms var(--fabric-ease-out), transform 140ms var(--fabric-ease-out), visibility 0s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fui .sel.fui-select .sel__body,
+  .fui .cb.fui-combobox .cb__body {
+    transition: none !important;
+  }
+}
+
 .fui .tabs.fui-tabs {
   width: 100%;
 }
