@@ -35,6 +35,7 @@
 
 ### Docs
 
+- **README 重构为产品首页**：精简为项目头部、产品预览、核心特性、Cloudflare 快速部署、本地开发和文档入口；徽章仅保留 CI、Release、License、Cloudflare；长表格、架构图、安全清单、快捷键与测试指标归口到 docs（README 不再记录测试数量）。
 - README 增加线上实例入口、自定义域名部署前置与初始化提醒；ROADMAP 新增生产实例状态；部署 workflow 的 Token 权限注释与校验提示同步更新。
 - 对齐主题跟随浏览器、默认中文与移动端优化的说明：更新 README、`docs/guide.md`、`docs/architecture.md`、`docs/development.md`、`docs/lessons-learned.md` 与 PR 模板检查项，并重生成 `docs/assets/` 的 6 张界面截图。
 - 更新渠道测试说明：Resend 发件域名/邮箱校验（启用保存与测试；旧备份兼容）、`User-Agent` 与 HTML 模板、渠道发送测试的三条示例订阅；新增 `docs/assets/email-preview.png` 邮件预览截图。
@@ -119,7 +120,7 @@
 - 安全响应头：SPA/静态资源带 CSP（`default-src 'self'`、`script-src 'self'`、`style-src 'self' 'unsafe-inline'`、`img-src 'self' data:`、`font-src 'self' data:`、`connect-src 'self'`、`object-src 'none'`、`base-uri 'self'`、`form-action 'self'`、`frame-ancestors 'none'`）、`X-Frame-Options: DENY`、`Permissions-Policy`、`Cross-Origin-Resource-Policy: same-origin`、`X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer`，HTTPS 下加 `Strict-Transport-Security`；API 响应带 `X-Frame-Options`、`Permissions-Policy`、`Cache-Control: no-store` 与 `nosniff`/`no-referrer`。首屏主题脚本从 `index.html` 内联代码外置为 `public/theme-init.js`，使 `script-src 'self'` 无需放开内联脚本。
 - 输入边界：JSON 请求体上限 10 MB（按 UTF-8 字节流式检查：声明 `Content-Length` 超限在解析前 413，分块/多字节请求超限同样 413）；写接口严格布尔/枚举/范围校验；恢复前整批校验。
 - 限流：登录 60 次 / 5 分钟 / IP、初始化 20 次 / 5 分钟 / IP、`/api/notify` 120 次 / 分钟 / IP；均为 isolate 内内存计数（尽力而为的减速带，其余端点未限流）。
-- 安全边界与残余风险（单管理员、无 2FA/RBAC、限流按 isolate、DNS 重绑定窗口、渠道密钥明文存储、CSP 的 `style-src` 仍含 `'unsafe-inline'`、未使用 CSRF Token、开发工具链 dev-only 公告等）在 [README](README.md#安全与限制实话实说) 与 [docs/deployment.md](docs/deployment.md#安全加固与已知限制) 中如实说明，并附加固建议。
+- 安全边界与残余风险（单管理员、无 2FA/RBAC、限流按 isolate、DNS 重绑定窗口、渠道密钥明文存储、CSP 的 `style-src` 仍含 `'unsafe-inline'`、未使用 CSRF Token、开发工具链 dev-only 公告等）在 [docs/deployment.md](docs/deployment.md#安全加固与已知限制) 与 [docs/architecture.md](docs/architecture.md#安全边界) 中如实说明，并附加固建议。
 
 ### 第二轮独立审计（按 P0/P1/P2 定级，无 P0）
 

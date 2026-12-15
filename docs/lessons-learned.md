@@ -23,7 +23,7 @@
 - **DoH 仅一记录族失败时 fail-closed；A/AAAA 全部失败（解析器整体不可用）才 fail-open**，并写入文档与测试。
 - 发送时 `redirect: 'manual'` 手动跟随 ≤3 跳，每跳重新完整校验；**跨源重定向不转发凭据与自定义头**；仅 POST 的 301/302 改为 GET（PUT 保留方法/请求体），303 改 GET，307/308 保留方法与请求体；总超时 10s；响应体最多读 16KB。
 - 保存、测试、恢复、发送全链路都校验；恢复备份时的渠道 URL 同样走 SSRF 校验，失败返回 `SSRF_BLOCKED`。
-- 无法彻底消除的窗口（DNS 重绑定、DoH 与运行时解析器差异）**写进 README 与部署文档的"已知限制"**，并给出网络层限制出口等加固建议。
+- 无法彻底消除的窗口（DNS 重绑定、DoH 与运行时解析器差异）**写进部署文档的"已知限制"**（README 保留入口），并给出网络层限制出口等加固建议。
 
 **规则**：任何"用户提供 URL 的服务端请求"都必须同时考虑协议、主机、IP 字面量/解析结果、每一跳重定向、超时与响应大小；**残余风险必须显式写出来**。
 
@@ -307,7 +307,7 @@ E2E 用例 C 的偶发失败最终定位到两个真实产品问题（焦点抢�
 
 ### 3.5 测试基线与文档同步
 
-当前基线：Vitest **15 个文件 / 139 个用例**（`tests/domain` 5 文件、`tests/worker` 7 文件、`tests/acceptance` 2 文件、`tests/client` 1 文件）；Playwright **9 个用例**（A–I）。测试数量会随审计修复继续增长：**以 `README.md` 与 `docs/development.md` 的"质量基线/当前基线"和 CI 输出为准**；增删测试时同步更新这两处、`CHANGELOG.md` 与 README badge，避免在更多地方重复硬编码数字。CI 是最终事实来源。
+当前基线：Vitest **15 个文件 / 139 个用例**（`tests/domain` 5 文件、`tests/worker` 7 文件、`tests/acceptance` 2 文件、`tests/client` 1 文件）；Playwright **9 个用例**（A–I）。测试数量会随审计修复继续增长：**以 `docs/development.md` 的"当前基线"和 CI 输出为准**；增删测试时同步更新该处与 `CHANGELOG.md`。README 不再硬编码测试数量，避免文档多处漂移。CI 是最终事实来源。
 
 ### 3.6 本地 SQLite ≠ 生产 D1：LIKE 与查询预算
 
@@ -385,7 +385,7 @@ E2E 用例 C 的偶发失败最终定位到两个真实产品问题（焦点抢�
 - [ ] E2E 是否隔离端口与持久化目录？是否先探测端口再清库？是否依赖预置数据？
 - [ ] 是否在低帧率/重试/重复运行下验证过间歇失败？是否看过 trace/video 再判定为 flake？
 - [ ] CI 是否保持最小权限、无 Secrets 泄露、全部 action 固定 SHA、runner 固定版本；是否跑 `npm run audit:prod`（生产依赖 0 漏洞），dev-only 公告是否在文档与 ROADMAP 中说明？
-- [ ] 测试数量变化是否同步 README / development / CHANGELOG / badge（以 README 与 development 为基准，避免多处硬编码）？
+- [ ] 测试数量变化是否同步 `docs/development.md` 与 `CHANGELOG.md`（README 不再硬编码测试数量）？
 - [ ] 新增错误码/限制是否同步前端错误映射、i18n 与 API 文档？
 
 ### 部署与运维

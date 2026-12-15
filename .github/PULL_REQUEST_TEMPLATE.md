@@ -43,7 +43,7 @@
 
 - [ ] README / docs updated for behavior, API, env vars, scripts or deployment changes
 - [ ] `CHANGELOG.md` `[Unreleased]` updated; `ROADMAP.md` checked off / adjusted when a roadmap item ships
-- [ ] Test counts/badges in README/development/lessons updated if the baseline changed
+- [ ] Test counts in docs/development and lessons updated if the baseline changed; README badges/links checked
 - [ ] No stale claims in docs (verified against the code)
 
 ## Security checklist
