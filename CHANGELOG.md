@@ -16,6 +16,9 @@
 
 ### Changed
 
+- **亮暗主题改为跟随浏览器**：按 `prefers-color-scheme` 自动选择并监听运行中的变化（无需刷新）；移除顶栏 / 登录页的主题按钮、命令菜单的切主题入口及 `substracker_theme` 手动持久化，`theme-init.js` 在首屏前按媒体查询设置 `data-theme` 并清理旧 key；`theme-color` 按配色方案提供两套 meta。
+- **语言默认简体中文**：首次访问不再读取 `navigator.languages`（即使浏览器是 `en-US` 也显示中文）；显式 `EN / 中文` 切换仍写入 `substracker_locale`，`<html lang>`、标题、日期与图表语言同步更新。
+- **移动端 UI 打磨**：`viewport-fit=cover` + 安全区留白覆盖顶栏、底部导航和全屏弹窗；≤720px 的按钮/输入/选择器/日期触发器放大到 40–44px，输入字号 16px 以免 iOS 自动缩放；通知渠道卡片操作区换行、图表高度收敛、表格卡片操作按钮 40px、底部导航增加当前项指示线；顶栏移除主题按钮后 ≤640px 控件更宽松。
 - 2026-12-14 首次生产部署：浏览器 OAuth 登录 → 远程 D1 迁移 → 构建 → `wrangler deploy`；部署后立即用 `BOOTSTRAP_ADMIN_PASSWORD` 完成管理员初始化并删除该 secret，管理员凭据不入仓库。
 - 删除 `742389.xyz` 原有冲突 CNAME（指向 `lady.ns.cloudflare.com`，导致 Error 1000），由 Worker 自定义域名记录接管；Zone 开启 Always Use HTTPS，并关闭 Cloudflare Web Analytics 自动注入，避免与 `script-src 'self'` CSP 冲突。
 - 生产 Cron 链路验证：临时将 `0 * * * *` 提前为每分钟触发后恢复（传播期间共 12 次运行）；实测 ntfy 超时/429 重试、第 4 次成功后的去重与真实送达，随后清理测试订阅、渠道、日志与测试备份；首个自然整点运行待 2026-12-15 00:00 CST 观察。
@@ -23,6 +26,12 @@
 ### Docs
 
 - README 增加线上实例入口、自定义域名部署前置与初始化提醒；ROADMAP 新增生产实例状态；部署 workflow 的 Token 权限注释与校验提示同步更新。
+- 对齐主题跟随浏览器、默认中文与移动端优化的说明：更新 README、`docs/guide.md`、`docs/architecture.md`、`docs/development.md`、`docs/lessons-learned.md` 与 PR 模板检查项，并重生成 `docs/assets/` 的 6 张界面截图。
+
+### Tests
+
+- 新增 `tests/client/i18n.test.ts`（4 个用例）：默认简体中文（即使浏览器为英文）、存储偏好、非法值回退、显式切换持久化；Vitest 基线 14 个文件 / 120 个用例。
+- Playwright：上下文使用 `locale: 'en-US'` 与 `colorScheme: 'dark'`，覆盖默认中文、`prefers-color-scheme` 明暗两态与运行中即时切换、旧 `substracker_theme` 清理、手动主题入口移除；移动端断言 40px 触摸目标、堆叠渠道卡片与 320px 无横向溢出。
 
 ## [4.0.0] - 2026-12-14
 
@@ -39,7 +48,7 @@
 - **11 个通知渠道**：Telegram、Bark、NotifyX、Webhook、企业微信、Resend、Gotify、ServerChan、PushPlus、ntfy、WPush；渠道测试、密钥只写/掩码、`redactSecrets` 响应脱敏、Webhook 模板。
 - **分析与统计**：MRR / ARR、本月/本年实付、未来 7/30 天现金流、分类 MRR/ARR；11 种币种，汇率 24h 缓存并标注 `live` / `cache` / `fallback`。
 - **界面与交互**：FabricKit 黑白双主题；订阅与渠道配置改为居中弹窗（手机端全屏）；图标 + 文字顶栏导航；`⌘K` 命令菜单；快捷键 `G` + `O/A/L/S`、`N`、`⌘/Ctrl+Enter`；活动日志与调度运行记录；错误边界与 Toast。
-- **完整 EN / 中文 i18n**：按领域拆分的类型化消息字典（`src/client/i18n/messages/`），`zh` 必须覆盖 `en`；语言跟随浏览器并持久化；日期、金额、分类、图表、日期选择器、渠道名与 `<html lang>` 同步切换。
+- **完整 EN / 中文 i18n**：按领域拆分的类型化消息字典（`src/client/i18n/messages/`），`zh` 必须覆盖 `en`；语言跟随浏览器并持久化（4.0.x 起改为默认中文，见 [Unreleased](#unreleased)）；日期、金额、分类、图表、日期选择器、渠道名与 `<html lang>` 同步切换。
 - **移动端**：≤920px 底部导航；≤720px 表格堆叠为卡片、弹窗全屏、KPI 两列、图表单列。
 - **备份与恢复**：`version: 4` JSON 备份（合并 / 替换）；默认不含渠道密钥，可选包含；恢复前整批校验；空备份替换需显式 `allowEmpty: true`。
 - **第三方通知 API**：`POST /api/notify` + Bearer 令牌（明文只显示一次，D1 只存 SHA-256），可指定 `channelIds`。

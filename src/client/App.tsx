@@ -9,6 +9,7 @@ import {
 import { LanguageSwitch } from '@/client/components/LanguageSwitch';
 import { SubscriptionDialog } from '@/client/components/SubscriptionDialog';
 import { formatCategoryLabel } from '@/client/lib/format';
+import { useSystemTheme } from '@/client/lib/theme';
 import { getErrorMessage } from '@/client/lib/errors';
 import { t as translate, useT } from '@/client/i18n';
 import { AnalyticsPage } from '@/client/pages/AnalyticsPage';
@@ -32,9 +33,6 @@ const VIEW_ICONS = {
   settings:
     '<path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h9M17 18h3" /><circle cx="15" cy="6" r="2" /><circle cx="9" cy="12" r="2" /><circle cx="15" cy="18" r="2" />',
   plus: '<path d="M12 5v14M5 12h14" />',
-  theme:
-    '<circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />',
-  moon: '<path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79z" />',
   refresh: '<path d="M21 12a9 9 0 1 1-2.64-6.36" /><path d="M21 3v6h-6" />',
   sub: '<rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 10h18" />',
   logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" />',
@@ -50,18 +48,6 @@ function NavIcon({ name }: { name: keyof typeof VIEW_ICONS }) {
   );
 }
 
-function readInitialTheme(): 'dark' | 'light' {
-  try {
-    const attr = document.documentElement.getAttribute('data-theme');
-    if (attr === 'light' || attr === 'dark') return attr;
-    const saved = localStorage.getItem('substracker_theme');
-    if (saved === 'light' || saved === 'dark') return saved;
-  } catch {
-    // ignore
-  }
-  return 'dark';
-}
-
 const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.platform);
 const MOD_KEY = IS_MAC ? '⌘' : 'Ctrl';
 
@@ -74,7 +60,7 @@ const NAV_ORDER: Array<{ view: AppView; labelKey: 'nav.overview' | 'nav.analytic
 
 export function App() {
   const t = useT();
-  const [theme, setTheme] = React.useState<'dark' | 'light'>(readInitialTheme);
+  const theme = useSystemTheme();
   const [session, setSession] = React.useState<AuthSession | null>(null);
   const [sessionLoading, setSessionLoading] = React.useState(true);
   const [sessionLoadError, setSessionLoadError] = React.useState<string | null>(null);
@@ -103,22 +89,6 @@ export function App() {
         }
       });
     }
-  }, []);
-
-  React.useEffect(() => {
-    document.documentElement.setAttribute('data-theme', theme);
-    document
-      .querySelector('meta[name="theme-color"]')
-      ?.setAttribute('content', theme === 'dark' ? '#111111' : '#ffffff');
-    try {
-      localStorage.setItem('substracker_theme', theme);
-    } catch {
-      // ignore
-    }
-  }, [theme]);
-
-  const toggleTheme = React.useCallback(() => {
-    setTheme((current) => (current === 'dark' ? 'light' : 'dark'));
   }, []);
 
   const refreshData = React.useCallback(async () => {
@@ -309,14 +279,6 @@ export function App() {
             words: `${t('command.act.newWords')} new create add`,
           },
           {
-            id: 'act:theme',
-            label: t('command.act.theme', {
-              theme: theme === 'dark' ? t('theme.lightLabel') : t('theme.darkLabel'),
-            }),
-            icon: 'theme',
-            words: `${t('command.act.themeWords')} theme dark light`,
-          },
-          {
             id: 'act:refresh',
             label: t('command.act.refresh'),
             icon: 'refresh',
@@ -344,7 +306,7 @@ export function App() {
       });
     }
     return groups;
-  }, [theme, subscriptions, t]);
+  }, [subscriptions, t]);
 
   const handleCommandRun = React.useCallback(
     (item: CommandItem) => {
@@ -353,7 +315,6 @@ export function App() {
       else if (item.id === 'nav:logs') setView('logs');
       else if (item.id === 'nav:settings') setView('settings');
       else if (item.id === 'act:new') openNewSubscription();
-      else if (item.id === 'act:theme') toggleTheme();
       else if (item.id === 'act:refresh') void refreshData();
       else if (item.id === 'act:logout') void handleLogout();
       else if (item.id.startsWith('sub:')) {
@@ -362,11 +323,10 @@ export function App() {
         openEditSubscription(id);
       }
     },
-    [openNewSubscription, openEditSubscription, toggleTheme, refreshData, handleLogout],
+    [openNewSubscription, openEditSubscription, refreshData, handleLogout],
   );
 
   const authenticated = Boolean(session && session.authenticated && !session.setupRequired);
-  const themeLabel = theme === 'dark' ? t('theme.switchToLight') : t('theme.switchToDark');
 
   return (
     <TooltipProvider>
@@ -407,8 +367,6 @@ export function App() {
         ) : !authenticated ? (
           <AuthGate
             session={session ?? { authenticated: false, setupRequired: false }}
-            theme={theme}
-            onToggleTheme={toggleTheme}
             onAuthenticated={loadSession}
           />
         ) : (
@@ -465,6 +423,8 @@ export function App() {
                     aria-expanded={cmdOpen}
                     aria-label={t('shortcut.openCommand')}
                     title={`${t('shortcut.openCommand')} (${MOD_KEY}K)`}
+                    data-tip={t('shortcut.openCommand')}
+                    data-side="bottom"
                     onClick={() => setCmdOpen(true)}
                   >
                     <NavIcon name="search" />
@@ -473,18 +433,6 @@ export function App() {
                       <kbd>{MOD_KEY}</kbd>
                       <kbd>K</kbd>
                     </span>
-                  </button>
-                  <button
-                    type="button"
-                    className="st-icon-btn"
-                    data-testid="theme-toggle"
-                    onClick={toggleTheme}
-                    aria-label={themeLabel}
-                    title={themeLabel}
-                    data-tip={themeLabel}
-                    data-side="bottom"
-                  >
-                    {theme === 'dark' ? <NavIcon name="theme" /> : <NavIcon name="moon" />}
                   </button>
                   <Button
                     variant="ghost"

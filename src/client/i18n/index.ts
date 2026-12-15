@@ -1,5 +1,6 @@
 import * as React from 'react';
 import {
+  DEFAULT_LOCALE,
   getLocale,
   initLocale,
   setLocale,
@@ -16,7 +17,7 @@ export type Translator = (key: MessageKey, vars?: TranslationVars) => string;
 
 /** Subscribe to locale changes and return the active locale. */
 export function useLocale(): Locale {
-  return React.useSyncExternalStore(subscribeLocale, getLocale, () => 'en' as const);
+  return React.useSyncExternalStore(subscribeLocale, getLocale, () => DEFAULT_LOCALE);
 }
 
 /** Subscribe to locale changes and return a translator bound to the active locale. */
