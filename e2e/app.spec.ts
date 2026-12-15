@@ -1301,7 +1301,7 @@ test.describe('authenticated app', () => {
     sessionCookies = newCookies;
   });
 
-  test('I. channel secrets opt out of browser autofill and Send test carries clearSecrets', async ({
+  test('I. channel secrets opt out of autofill, reveal only typed values and Send test carries clearSecrets', async ({
     page,
   }) => {
     // Seed a stored Resend secret through the API so the dialog shows the stored-key controls.
@@ -1328,22 +1328,34 @@ test.describe('authenticated app', () => {
     const secret = dialog.locator('input[name="channel-resend-apiKey"]');
     // Not a type=password field: password managers treat those as site credentials.
     await expect(secret).toHaveAttribute('type', 'text');
-    await expect(secret).toHaveClass(/st-secret-input--masked/);
     await expect(secret).toHaveAttribute('autocomplete', 'off');
     await expect(secret).toHaveAttribute('data-lpignore', 'true');
     await expect(secret).toHaveAttribute('data-1p-ignore', 'true');
     await expect(secret).toHaveAttribute('data-form-type', 'other');
     await expect(dialog.locator('form')).toHaveAttribute('autocomplete', 'off');
 
-    // The mask can be lifted without turning the field into a password-manager target.
+    // A stored secret is write-only: the input starts empty with a clear placeholder, and there
+    // is no useless reveal button until the user actually types a replacement value.
+    await expect(secret).toHaveValue('');
+    await expect(secret).toHaveAttribute('placeholder', 'Stored — enter a new value to replace');
+    await expect(dialog.locator('.st-secret-toggle')).toHaveCount(0);
+
+    // After typing a replacement, the mask can really be lifted (computed CSS), stays text, and
+    // remains a non-password field for password managers.
+    await secret.fill('re_new_secret_value');
+    await expect(secret).toHaveClass(/st-secret-input--masked/);
+    expect(await secret.evaluate((el) => getComputedStyle(el).getPropertyValue('-webkit-text-security'))).toBe('disc');
     const reveal = dialog.locator('.st-secret-toggle');
     await expect(reveal).toHaveAttribute('aria-label', 'Show secret');
     await reveal.click();
     await expect(secret).not.toHaveClass(/st-secret-input--masked/);
+    expect(await secret.evaluate((el) => getComputedStyle(el).getPropertyValue('-webkit-text-security'))).toBe('none');
     await expect(secret).toHaveAttribute('type', 'text');
+    await expect(secret).toHaveValue('re_new_secret_value');
     await expect(reveal).toHaveAttribute('aria-label', 'Hide secret');
     await reveal.click();
     await expect(secret).toHaveClass(/st-secret-input--masked/);
+    expect(await secret.evaluate((el) => getComputedStyle(el).getPropertyValue('-webkit-text-security'))).toBe('disc');
 
     // Email fields opt out too and explain the Resend verified-domain requirement.
     const fromEmail = dialog.locator('input[name="channel-resend-fromEmail"]');
@@ -1356,6 +1368,7 @@ test.describe('authenticated app', () => {
     await dialog.getByText('Clear stored secret (applies to test and save)').click();
     await expect(dialog).toContainText('Will clear');
     await expect(secret).toBeDisabled();
+    await expect(secret).toHaveValue('');
     // Hold the test request briefly so the in-flight state can be exercised: Ctrl/Cmd+Enter must
     // not bypass the busy guard and save while the test is still pending.
     const gateControl: { release?: () => void } = {};

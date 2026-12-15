@@ -294,7 +294,15 @@ export function ChannelSheet({ channel, open, onOpenChange, onSaved }: ChannelSh
   React.useEffect(() => {
     if (!channel || !open) return;
     setEnabled(channel.enabled);
-    setConfig({ ...channel.config });
+    // The API returns the stored-secret sentinel (********) for write-only fields. Do not put
+    // that literal value in the input: it cannot be revealed, and showing it as asterisks made
+    // the reveal toggle look broken. An empty value already means "keep the stored secret" on
+    // save; a stored badge + placeholder explains the state instead.
+    const initialConfig: Record<string, unknown> = { ...channel.config };
+    for (const key of channel.secretFields) {
+      if (initialConfig[key] === '********') initialConfig[key] = '';
+    }
+    setConfig(initialConfig);
     setClearSecrets(new Set());
     setRevealedSecrets(new Set());
     setError(null);
@@ -305,6 +313,14 @@ export function ChannelSheet({ channel, open, onOpenChange, onSaved }: ChannelSh
 
   function setField(key: string, val: unknown) {
     setError(null);
+    if (val === '') {
+      setRevealedSecrets((prev) => {
+        if (!prev.has(key)) return prev;
+        const next = new Set(prev);
+        next.delete(key);
+        return next;
+      });
+    }
     setConfig((prev) => ({ ...prev, [key]: val }));
     if (clearSecrets.has(key) && typeof val === 'string' && val.trim() !== '') {
       setClearSecrets((prev) => {
@@ -324,9 +340,6 @@ export function ChannelSheet({ channel, open, onOpenChange, onSaved }: ChannelSh
         setConfig((c) => ({ ...c, [key]: '' }));
       } else {
         next.delete(key);
-        if (channel?.hasSecret[key]) {
-          setConfig((c) => ({ ...c, [key]: '********' }));
-        }
       }
       return next;
     });
@@ -560,7 +573,9 @@ export function ChannelSheet({ channel, open, onOpenChange, onSaved }: ChannelSh
                   : field.placeholderKey
                     ? t(field.placeholderKey)
                     : field.placeholder;
-              const secretMasked = field.secret === true && CAN_MASK_WITH_TEXT_SECURITY && !secretRevealed;
+              const secretHasNewValue = inputValue.length > 0;
+              const secretMasked =
+                field.secret === true && CAN_MASK_WITH_TEXT_SECURITY && secretHasNewValue && !secretRevealed;
               const inputType =
                 field.type === 'password'
                   ? CAN_MASK_WITH_TEXT_SECURITY
@@ -613,17 +628,19 @@ export function ChannelSheet({ channel, open, onOpenChange, onSaved }: ChannelSh
                         type={inputType}
                         className={secretMasked ? 'st-secret-input--masked' : undefined}
                       />
-                      <button
-                        type="button"
-                        className="st-secret-toggle"
-                        aria-label={t(secretRevealed ? 'channels.action.hideSecret' : 'channels.action.showSecret')}
-                        aria-pressed={secretRevealed}
-                        title={t(secretRevealed ? 'channels.action.hideSecret' : 'channels.action.showSecret')}
-                        disabled={isCleared || busy}
-                        onClick={() => toggleRevealSecret(field.key)}
-                      >
-                        {secretRevealed ? EYE_OFF_ICON : EYE_ICON}
-                      </button>
+                      {secretHasNewValue && (
+                        <button
+                          type="button"
+                          className="st-secret-toggle"
+                          aria-label={t(secretRevealed ? 'channels.action.hideSecret' : 'channels.action.showSecret')}
+                          aria-pressed={secretRevealed}
+                          title={t(secretRevealed ? 'channels.action.hideSecret' : 'channels.action.showSecret')}
+                          disabled={isCleared || busy}
+                          onClick={() => toggleRevealSecret(field.key)}
+                        >
+                          {secretRevealed ? EYE_OFF_ICON : EYE_ICON}
+                        </button>
+                      )}
                     </InputGroup>
                   ) : (
                     <Input {...commonInputProps} type={inputType} />
