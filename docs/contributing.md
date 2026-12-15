@@ -11,7 +11,7 @@
 - 从 `main` 切功能分支：`feat/…`、`fix/…`、`docs/…`、`test/…`、`chore/…`。
 - 保持 PR 聚焦：一个 PR 解决一件事；重构与新功能尽量分开；不要混入无关格式化。
 - 提交信息用约定式前缀，英文祈使句：`feat: add ...`、`fix: ...`、`test: ...`、`docs: ...`、`chore: ...`；正文说明"为什么"和迁移影响。
-- **不要提交**：`.dev.vars*`、`*.local`、`.wrangler/`、`dist/`、`playwright-report/`、`test-results/`、真实密钥或生产备份。
+- **不要提交**：`.env*`、`.dev.vars*`、`*.local`、`.wrangler/`、`dist/`、`playwright-report/`、`test-results/`、真实密钥或生产备份。
 
 ## PR 流程
 

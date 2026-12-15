@@ -18,23 +18,15 @@
 ## 调用规范
 
 1. 开始前确认本机 CLI 参数：`agy --help`；使用非交互的 `agy -p`（`--print`）模式，并在仓库根目录运行。`-p` 必须带提示词参数（当前 CLI 不支持纯文本 stdin）。
-2. 不要使用 `--dangerously-skip-permissions`，也不要把 `--mode plan` 当作只读沙箱。`-p` 模式下未获许可的工具会被直接拒绝并中断本轮。通过 `--settings` 传入**本次会话专用**的只读命令 allow 规则，并可用 `--sandbox` 加强终端限制。推荐骨架：
-
-   ```bash
-   agy --print-timeout 15m --disable-slash-commands --sandbox \
-     --settings /tmp/substracker-agy-settings.json \
-     -p "$(cat "$prompt_file")"
-   ```
-
-   权限被拒时，只补最小只读命令前缀（如 `command(git diff)`、`command(npm run typecheck)`），不要放开写文件或全部命令。完整说明与权限示例见 [docs/agy-review.md](docs/agy-review.md)。
-3. 审查请求必须包含：**用户原始需求、项目路径、审查范围与必要约束**。让 AGY 自己阅读相关源码、Git Diff 和测试用例并验证；不要把主 Agent 的审查结论或倾向提前告诉它，避免认知锚定。调用前用 `git status --short` / `git diff` 确认不会把敏感内容交给它。
+2. 不要使用 `--dangerously-skip-permissions`，也不要把 `--mode plan` 当作只读沙箱。`-p` 模式下未获许可的工具会被直接拒绝并中断本轮。使用 `--disable-slash-commands --sandbox`、通过 `--settings` 传入**本次会话专用**的只读命令 allow 规则，并按 [docs/agy-review.md](docs/agy-review.md) 的 `mktemp` 命令骨架在仓库外创建临时 settings / prompt / 输出文件（权限 600，结束后删除）。只放行本次所需的只读命令前缀（如 `command(git diff)`、`command(npm run typecheck)`）；不要出现 `command(git)` 或放行写盘 / 自动批准的命令。权限被拒时只补最小只读命令前缀；检查 stdout 非空且 stderr 没有权限报错，无输出的调用不算完成审查。
+3. 审查请求必须包含：**用户原始需求、项目路径、审查范围与必要约束**。让 AGY 自己阅读相关源码、Git Diff 和测试用例并验证；不要把主 Agent 的审查结论或倾向提前告诉它，避免认知锚定。调用前检查工作树与审查范围的差异（含未暂存、已暂存和已提交的 `git show` / `git diff`、`git diff --cached`、`git diff <base>...HEAD`），确认不会把敏感内容交给它。
 4. 不得向 AGY 传递密钥、token、Cookie、`.env*`、`.dev.vars*`、`*.local`、`.wrangler/`、本地 SQL / 备份导出内容或生产数据；不得要求或允许它部署、写生产数据、推送或做破坏性操作。提示词与原始输出都保存在仓库外，使用受限临时文件并在用完后删除，不要提交。
 5. 要求每项发现包含：严重度（P0–P3）、已确认或待验证、`文件:行号`、原因与影响、复现条件/证据、修复建议。严重度口径、提示词模板与完整流程见 [docs/agy-review.md](docs/agy-review.md)。
 
 ## 闭环与门禁
 
 - 逐项核实 findings，不盲从；确认的问题修复并补回归测试，不采纳的写明理由。不要为了审查意见引入无关重构或新依赖。
-- 修复后、复审与交付前执行：`npm run audit:prod`、`npm run typecheck`、`npm test`、`npm run build`；UI 改动加 `npm run e2e`。
+- 主 Agent 在修复后、复审与交付前执行：`npm run audit:prod`、`npm run typecheck`、`npm test`、`npm run build`；UI 改动加 `npm run e2e`。`--sandbox` 无外网时 `audit:prod` 无法执行，由主 Agent 在沙箱外验证并告知 AGY 结果为未覆盖项。
 - 关键修复后，用当前 diff 再次调用 AGY 复审：确认原问题是否解决、是否引入新问题。
 - 不得通过删除测试、降低断言标准、忽略异常或绕过安全检查来让测试通过。
 - 已确认的 P0/P1（高危安全漏洞或严重功能缺陷）解决前不得交付；P2/P3 逐项决定，不修要记录理由与剩余风险。

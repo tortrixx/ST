@@ -27,39 +27,49 @@
 
 1. 先确认本机 CLI 参数：`agy --help`。使用 `agy -p`（`--print`）非交互模式，在仓库根目录运行。`-p` 需要提示词参数，不能依赖纯文本 stdin。
 2. **不要把 `--mode plan` 当作只读模式，也不要使用它发起审查。** 它会在 prompt 前展开 `/plan` 系统指令、要求创建 plan artifact；与 `--disable-slash-commands` 同用时 CLI 会直接提示 plan has no effect。也不要使用 `--dangerously-skip-permissions`。
-3. 非交互 `-p` 模式无法弹出权限确认：未被允许的 tool 会被 auto-deny，stderr 会提示 `no output produced`，命令仍可能 exit 0。这不代表审查通过。通过 `--settings` 传入**本次会话专用**的只读命令 allow 规则，并用 `--sandbox` 做终端限制。示例权限文件（只放在 `/tmp`）：
+3. 非交互 `-p` 模式无法弹出权限确认：未被允许的 tool 会被 auto-deny，stderr 会提示 `no output produced`，命令仍可能 exit 0。这不代表审查通过。通过 `--settings` 传入**本次会话专用**的只读命令 allow 规则，并用 `--sandbox` 做终端限制。示例权限文件（放在仓库外临时目录；按当次审查缩小）：
 
    ```json
    {
      "permissions": {
        "allow": [
-         "command(git)",
+         "command(git status)",
+         "command(git diff)",
+         "command(git log)",
+         "command(git show)",
+         "command(git ls-files)",
+         "command(git ls-tree)",
+         "command(git rev-parse)",
+         "command(git grep)",
          "command(rg)",
          "command(npm test)",
-         "command(npm run typecheck)",
-         "command(npm run build)",
-         "command(npm run audit:prod)"
+         "command(npm run typecheck)"
        ]
      }
    }
    ```
 
-   按当次审查缩小规则；遇到权限拒绝时只补具体只读命令（如 `command(git diff)`），不要放开 `write_file` 或通配权限。推荐命令：
+   示例中的 git 都是只读子命令，不要使用 `command(git)`、`write_file` 或通配权限；遇到权限拒绝时只补具体只读命令。实测 `--sandbox` 内 `npm test` / `npm run typecheck` 可通过；`npm run audit:prod` 因沙箱无外网而失败（403），`npm run build` 会写入 `dist/`。这两项（以及 E2E）由主 Agent 在沙箱外执行，AGY 将其列为未覆盖范围。`--sandbox` 不是文件隔离，工作区文件仍可读；调用前预检与只提供脱敏 diff 仍然是必要步骤。
+
+   使用 `mktemp` 创建权限 600 的仓库外临时目录，把提示词与 settings 写入其中，并从该目录读取输出：
 
    ```bash
    umask 077
+   tmp_dir="$(mktemp -d "${TMPDIR:-/tmp}/substracker-agy.XXXXXX")"
+   # 将提示词写入 "$tmp_dir/prompt.md"，将上面的权限示例写入 "$tmp_dir/settings.json"
    agy --print-timeout 15m --disable-slash-commands --sandbox \
-     --settings /tmp/substracker-agy-settings.json \
-     -p "$(cat "$prompt_file")" > /tmp/substracker-agy-review.out 2> /tmp/substracker-agy-review.err
+     --settings "$tmp_dir/settings.json" \
+     -p "$(cat "$tmp_dir/prompt.md")" \
+     > "$tmp_dir/review.out" 2> "$tmp_dir/review.err"
    ```
 
-   `-p` 的参数会在进程列表中可见，因此提示词绝不能写入密钥、生产凭据或其他敏感数据。提示词与原始输出都用仓库外的唯一临时文件（`mktemp`，权限 600），审查完成后删除，不要提交。
+   `-p` 的参数会在进程列表中可见，因此提示词绝不能写入密钥、生产凭据或其他敏感数据。检查 `review.out` 非空且 `review.err` 没有权限拒绝或错误；确认输出后删除临时目录（`rm -rf "$tmp_dir"`），不要提交。如果 stdout 为空或出现权限报错，这次没有审查结果：按 stderr 加一条最小只读 allow 规则后重试（或缩小为静态源码审查），并在汇报中计入这次失败尝试。
 4. 准备独立的审查提示词（仓库外临时文件）：
    - **用户原始需求原文**，不要只写自己的总结；
    - 项目路径、分支、commit 与审查范围（相关路径、`git diff <base>...HEAD`；必要时把 diff 保存到临时文件并给出路径）；
    - 必须遵守的约束与已运行的验证（如有）；
    - 要求 AGY 自己读取源码、Git Diff 与测试；可在 allow 范围内运行只读验证命令，并把没有运行的部分列为未覆盖范围。
-5. 调用前用 `git status --short` 和 `git diff` 做预检，确认没有把本地凭据、临时配置或备份带入审查。**绝不能传给 AGY**：密钥、token、Cookie、`.env*`、`.dev.vars*`、`*.local`、`.wrangler/` 内容、本地 SQL 或备份导出，以及生产数据。不要让 AGY 部署、写生产数据、推送或做破坏性操作。
+5. 调用前检查工作树与审查范围的差异（含未暂存、已暂存与已提交）：`git status --short`、`git diff`、`git diff --cached`、`git diff <base>...HEAD`，确认没有把本地凭据、临时配置或备份带入审查。**绝不能传给 AGY**：密钥、token、Cookie、`.env*`、`.dev.vars*`、`*.local`、`.wrangler/` 内容、本地 SQL 或备份导出，以及生产数据。不要让 AGY 部署、写生产数据、推送或做破坏性操作。
 6. **不要把主 Agent 的审查结论或倾向提前告诉 AGY**，避免认知锚定。只给需求和约束；复审时加入上一轮 finding 原文与当前 HEAD，但不要先断言“已修复”。
 
 ## 提示词模板
@@ -78,14 +88,16 @@ AGENTS.md 是主 Agent 的指令；你只执行本提示词中的只读审查任
 - 以 git diff <base>...HEAD 与当前工作树为准，并阅读相关源码与测试
 
 约束：
-- 只读审查：不要修改业务源码、提交、推送、部署或写入数据库；不要调用生产服务。
+- 只读审查：不要修改、创建或删除仓库中的任何文件；不要提交、推送、部署或写入数据库；不要调用生产服务。
 - 不要读取或输出 .env*、.dev.vars*、*.local、.wrangler/、密钥文件、Cookie、本地 SQL/备份或生产数据。
-- 只有已允许的只读命令才可执行；权限被拒时不要绕过，继续基于源码审查，并把未运行的验证列为未覆盖范围。
+- 只执行上面列出的已允许只读命令；不在列表里的验证列为未覆盖范围，不要尝试绕过权限。
 - 不要根据作者说明假设实现正确。用源码、Git Diff、测试或实际命令结果作为证据。
 - 每项发现都必须给出：严重度（P0–P3）、已确认/待验证、文件:行号、原因、影响、复现条件或实际证据、建议修复。
 - 不要给泛泛的优化建议；区分已确认问题与待验证风险。没有问题就明确说没有。
 
 请重点检查：功能正确性与需求完整性；潜在 bug、边界、异常和并发；安全漏洞、权限、输入校验和敏感数据泄露；性能与资源；架构与可维护性；测试盲区与回归风险。
+
+本次允许的只读命令：<从本次 --settings 的 permissions.allow 原样列出>
 
 请报告实际运行的验证命令与结果、未覆盖的验证范围，最后给出门禁结论（可交付 / 修复后交付 / 不可交付）。
 ````
