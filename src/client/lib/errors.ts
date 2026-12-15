@@ -128,7 +128,7 @@ export function describeChannelFailure(raw?: string | null): string {
     return '当前只能向 Resend 账户自己的邮箱发送测试邮件；请先在 Resend 验证发件域名。';
   }
   if (/api key is invalid|api key is not active|api key is suspended|missing api key/i.test(detail)) {
-    return 'Resend API 密钥无效或已停用，请重新创建并填写完整密钥。';
+    return 'Resend API 密钥无效、已停用或未激活，请在 Resend 控制台确认账户与密钥状态，并重新创建有效密钥。';
   }
   if (/Resend requires apiKey, fromEmail, and toEmail/i.test(detail)) {
     return '请填写 Resend API 密钥、发件人邮箱和收件人邮箱。';

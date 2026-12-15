@@ -28,6 +28,7 @@
 
 - **通知渠道 API key 被浏览器自动填充**：渠道弹窗表单设 `autocomplete="off"`，密钥输入改为文本输入 + CSS 文本掩码（加显示/隐藏按钮），不再使用 `type=password`，并带专用 `name` 与 1Password/LastPass/Bitwarden 忽略提示（旧浏览器才回退到 password + new-password）；邮箱/文本字段也加忽略提示。浏览器不再把站点登录用户名/密码填入 `fromEmail`、API key 或 URL 密钥字段。Resend 的 `fromEmail`/`toEmail` 改为 email 输入并新增字段提示。
 - **Resend 发信失败**：`/emails` 请求补上 Resend API 必填的 `User-Agent` 头（Cloudflare Workers 的 `fetch` 不自动添加，会被拒绝为 403 / 1010）；同时补上 `html` 模板载荷和 `text` 回退，启用保存和发送测试时校验 `fromEmail`/`toEmail` 语法必须是合法邮箱（空值可保存为草稿；关闭状态与旧备份保留原值以便停用/修复，避免历史数据把整批恢复卡死），拒绝被自动填充成 `admin` 这类用户名。
+- **已保存密钥的显示/隐藏按钮看似无效**：API 只返回掩码 `********`（不是可逆密文），旧实现把它回填到输入框并允许切换，显示前后都是星号。现在已保存密钥输入框为空，以「已保存，输入新值以替换」占位和「已保存」徽标说明状态，不再显示无效的切换按钮；用户输入新值后才出现显示/隐藏，并用 CSS 掩码真正切换（E2E 断言计算样式 `-webkit-text-security` 在 `disc` / `none` 间变化）。
 - **清除已存密钥后的测试**：渠道「发送测试」现在也传 `clearSecrets`，不再拿旧密钥测试；测试进行中锁定表单并禁用保存/关闭（`Ctrl/⌘+Enter` 也不能绕过），编辑字段或切换开关会清除旧错误；Resend 的域名未验证 / 只能发给账号邮箱 / 缺必填项 / API key 无效等失败给出可操作的中文提示。
 
 ### Docs

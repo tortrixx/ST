@@ -29,7 +29,7 @@ export const en = {
   'channels.action.hideSecret': 'Hide secret',
   'channels.badge.stored': 'Stored',
   'channels.badge.willClear': 'Will clear',
-  'channels.placeholder.stored': '******** (stored)',
+  'channels.placeholder.stored': 'Stored — enter a new value to replace',
 
   // Field labels
   'channels.field.botToken': 'Bot Token',
@@ -114,7 +114,7 @@ export const zh: Record<keyof typeof en, string> = {
   'channels.action.hideSecret': '隐藏密钥',
   'channels.badge.stored': '已保存',
   'channels.badge.willClear': '将清除',
-  'channels.placeholder.stored': '********（已保存）',
+  'channels.placeholder.stored': '已保存，输入新值以替换',
 
   'channels.field.botToken': '机器人 Token',
   'channels.field.chatId': '会话 ID',
