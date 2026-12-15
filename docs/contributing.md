@@ -4,14 +4,14 @@
 
 发布流程见 [部署文档的“发布与版本”](deployment.md#发布与版本维护者)。
 
-相关文档：[README](../README.md) · [SECURITY](../SECURITY.md)（漏洞报告）· [CHANGELOG](../CHANGELOG.md)（发布记录与 `[Unreleased]`）· [ROADMAP](../ROADMAP.md)（方向与优先级）· [经验教训](lessons-learned.md)（踩过的坑与检查清单）· [部署与安全限制](deployment.md#安全加固与已知限制)。
+相关文档：[README](../README.md) · [SECURITY](../SECURITY.md)（漏洞报告）· [CHANGELOG](../CHANGELOG.md)（发布记录与 `[Unreleased]`）· [ROADMAP](../ROADMAP.md)（方向与优先级）· [经验教训](lessons-learned.md)（踩过的坑与检查清单）· [部署与安全限制](deployment.md#安全加固与已知限制) · [AGY 独立审查](agy-review.md)。
 
 ## 分支与提交
 
 - 从 `main` 切功能分支：`feat/…`、`fix/…`、`docs/…`、`test/…`、`chore/…`。
 - 保持 PR 聚焦：一个 PR 解决一件事；重构与新功能尽量分开；不要混入无关格式化。
 - 提交信息用约定式前缀，英文祈使句：`feat: add ...`、`fix: ...`、`test: ...`、`docs: ...`、`chore: ...`；正文说明"为什么"和迁移影响。
-- **不要提交**：`.dev.vars`、`.wrangler/`、`dist/`、`playwright-report/`、`test-results/`、真实密钥或生产备份。
+- **不要提交**：`.env*`、`.dev.vars*`、`*.local`、`.wrangler/`、`dist/`、`playwright-report/`、`test-results/`、真实密钥或生产备份。
 
 ## PR 流程
 
@@ -21,8 +21,15 @@
 4. 行为、API、部署或安全边界有变化时，在 [CHANGELOG](../CHANGELOG.md) 的 `[Unreleased]` 下补一条，并检查 [ROADMAP](../ROADMAP.md) 是否需要更新。
 5. 安全修复请说明影响面与回归测试；不要公开披露未修复漏洞。
 
+## AGY 独立审查
+
+DeepSeek 主 Agent 在关键功能、复杂重构、安全敏感改动及最终交付前，会通过本地 Antigravity CLI 的只读 `agy -p` 模式发起独立审查。AGY 只审查、验证和提出建议，不修改源码、不接触密钥；调用方法、提示词模板、finding 格式与复审闭环见 [AGY 独立审查](agy-review.md)。
+
+在 PR 模板的 `Independent AI review` 区块记录实际调用次数、发现与处理情况。AGY 的结论是建议，不替代 CI、测试或人类 review。
+
 ## 检查清单
 
+- [ ] 关键功能 / 复杂重构 / 安全敏感改动或最终交付前，已按 [AGY 独立审查](agy-review.md) 完成审查与必要复审；未调用时写明原因。
 - [ ] `npm run audit:prod`、`npm run typecheck`、`npm test`、`npm run build` 通过；UI 改动 `npm run e2e` 通过。
 - [ ] 行为变化有对应测试（领域逻辑 → `tests/domain`；路由/调度 → `tests/worker`；关键流程 → `tests/acceptance`；真实浏览器流程 → `e2e/`）。
 - [ ] 改了 API、数据模型、部署或安全边界时，同步更新 `docs/api.md`、`docs/architecture.md`、`docs/deployment.md` 中对应段落，避免文档与代码不一致。
