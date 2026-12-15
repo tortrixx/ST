@@ -9,7 +9,7 @@ import type { ChannelId } from '@/domain/types';
 import { Badge } from '@/components/fabricui/badge';
 import { Button } from '@/components/fabricui/button';
 import { Checkbox } from '@/components/fabricui/checkbox';
-import { Field, FieldError, FieldHint, FieldLabel, Input } from '@/components/fabricui/input';
+import { Field, FieldError, FieldHint, FieldLabel, Input, InputGroup, InputGroupInput } from '@/components/fabricui/input';
 import { Select } from '@/components/fabricui/select';
 import { Switch, SwitchRow } from '@/components/fabricui/switch';
 import { Textarea } from '@/components/fabricui/textarea';
@@ -26,7 +26,7 @@ interface ChannelFieldOption {
 interface ChannelFieldSpec {
   key: string;
   labelKey: MessageKey;
-  type: 'text' | 'url' | 'password' | 'select' | 'boolean' | 'textarea';
+  type: 'text' | 'email' | 'url' | 'password' | 'select' | 'boolean' | 'textarea';
   /** Technical format example kept verbatim in every language. */
   placeholder?: string;
   placeholderKey?: MessageKey;
@@ -142,8 +142,9 @@ const CHANNEL_SCHEMAS: Record<ChannelId, ChannelFieldSpec[]> = {
     {
       key: 'fromEmail',
       labelKey: 'channels.field.fromEmail',
-      type: 'text',
+      type: 'email',
       placeholder: 'alerts@yourdomain.com',
+      hintKey: 'channels.hint.resendFromEmail',
     },
     {
       key: 'fromName',
@@ -154,7 +155,7 @@ const CHANNEL_SCHEMAS: Record<ChannelId, ChannelFieldSpec[]> = {
     {
       key: 'toEmail',
       labelKey: 'channels.field.toEmail',
-      type: 'text',
+      type: 'email',
       placeholder: 'you@yourdomain.com',
     },
   ],
@@ -247,6 +248,29 @@ const CHANNEL_SCHEMAS: Record<ChannelId, ChannelFieldSpec[]> = {
   ],
 };
 
+// API keys are secrets, but they are not account passwords: password managers must not offer to
+// save/fill them as site credentials. Masking with CSS on a text input avoids the password-manager
+// heuristics entirely; modern Chrome/Safari/Firefox all support -webkit-text-security. Very old
+// browsers fall back to a real password input with the new-password hint.
+const CAN_MASK_WITH_TEXT_SECURITY =
+  typeof CSS !== 'undefined' &&
+  typeof CSS.supports === 'function' &&
+  CSS.supports('-webkit-text-security', 'disc');
+
+const EYE_ICON = (
+  <svg className="icon icon--sm" viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
+    <circle cx="12" cy="12" r="3" />
+  </svg>
+);
+const EYE_OFF_ICON = (
+  <svg className="icon icon--sm" viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
+    <circle cx="12" cy="12" r="3" />
+    <path d="m3 3 18 18" />
+  </svg>
+);
+
 export interface ChannelSheetProps {
   channel: ChannelDto | null;
   open: boolean;
@@ -256,19 +280,23 @@ export interface ChannelSheetProps {
 
 export function ChannelSheet({ channel, open, onOpenChange, onSaved }: ChannelSheetProps) {
   const fieldIdBase = React.useId();
+  const fieldErrorId = `${fieldIdBase}-error`;
   const t = useT();
   const [enabled, setEnabled] = React.useState(false);
   const [config, setConfig] = React.useState<Record<string, unknown>>({});
   const [clearSecrets, setClearSecrets] = React.useState<Set<string>>(new Set());
+  const [revealedSecrets, setRevealedSecrets] = React.useState<Set<string>>(new Set());
   const [saving, setSaving] = React.useState(false);
   const [testing, setTesting] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const busy = saving || testing;
 
   React.useEffect(() => {
     if (!channel || !open) return;
     setEnabled(channel.enabled);
     setConfig({ ...channel.config });
     setClearSecrets(new Set());
+    setRevealedSecrets(new Set());
     setError(null);
   }, [channel, open]);
 
@@ -276,6 +304,7 @@ export function ChannelSheet({ channel, open, onOpenChange, onSaved }: ChannelSh
   const channelName = channel ? formatChannelLabel(channel.id, channel.label) : '';
 
   function setField(key: string, val: unknown) {
+    setError(null);
     setConfig((prev) => ({ ...prev, [key]: val }));
     if (clearSecrets.has(key) && typeof val === 'string' && val.trim() !== '') {
       setClearSecrets((prev) => {
@@ -287,6 +316,7 @@ export function ChannelSheet({ channel, open, onOpenChange, onSaved }: ChannelSh
   }
 
   function toggleClearSecret(key: string, checked: boolean) {
+    setError(null);
     setClearSecrets((prev) => {
       const next = new Set(prev);
       if (checked) {
@@ -302,8 +332,17 @@ export function ChannelSheet({ channel, open, onOpenChange, onSaved }: ChannelSh
     });
   }
 
+  function toggleRevealSecret(key: string) {
+    setRevealedSecrets((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }
+
   async function handleSave() {
-    if (!channel) return;
+    if (!channel || busy) return;
     setError(null);
     setSaving(true);
     try {
@@ -325,17 +364,24 @@ export function ChannelSheet({ channel, open, onOpenChange, onSaved }: ChannelSh
   }
 
   async function handleTest() {
-    if (!channel) return;
+    if (!channel || busy) return;
     setError(null);
     setTesting(true);
     try {
-      const res = await api.testChannel(channel.id, { enabled: true, config });
+      const res = await api.testChannel(channel.id, {
+        enabled: true,
+        config,
+        clearSecrets: Array.from(clearSecrets),
+      });
       if (res.ok) {
         toast.success(t('channels.toast.testDelivered', { channel: channelName }), {
           description: res.responseExcerpt || t('channels.test.http2xx'),
         });
       } else {
-        const msg = describeChannelFailure(res.error || res.responseExcerpt || t('channels.test.deliveryFailed'));
+        // Keep the short adapter error for logs and add the (redacted) upstream detail so localized
+        // failure guidance can explain errors such as an unverified Resend sender domain.
+        const detail = [res.error, res.responseExcerpt].filter(Boolean).join(' · ');
+        const msg = describeChannelFailure(detail || t('channels.test.deliveryFailed'));
         setError(msg);
         toast.error(t('channels.toast.testFailed', { channel: channelName }), { description: msg });
       }
@@ -365,10 +411,11 @@ export function ChannelSheet({ channel, open, onOpenChange, onSaved }: ChannelSh
       description={t('channels.description')}
       size="md"
       testId="channel-dialog"
+      formAutoComplete="off"
       closeLabel={t('channels.closeLabel')}
-      dismissible={!saving}
+      dismissible={!busy}
       onSubmit={() => {
-        if (!saving && channel) void handleSave();
+        if (!busy && channel) void handleSave();
       }}
       footerLeading={<span className="st-modal__hint">{t('channels.footerHint')}</span>}
       footer={
@@ -381,167 +428,239 @@ export function ChannelSheet({ channel, open, onOpenChange, onSaved }: ChannelSh
           >
             {testing ? t('channels.action.testing') : t('channels.action.sendTest')}
           </Button>
-          <Button variant="ghost" type="button" onClick={() => onOpenChange(false)} disabled={saving}>
+          <Button variant="ghost" type="button" onClick={() => onOpenChange(false)} disabled={busy}>
             {t('common.cancel')}
           </Button>
-          <Button variant="primary" type="submit" disabled={saving || !channel}>
+          <Button variant="primary" type="submit" disabled={saving || testing || !channel}>
             {saving ? t('common.saving') : t('channels.action.save')}
           </Button>
         </>
       }
     >
       {channel && (
-        <div className="st-form-stack">
-          <SwitchRow
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 12,
-              padding: '8px 12px',
-              borderRadius: 'var(--fabric-cell-radius)',
-              background: 'var(--fabric-panel)',
-              boxShadow: 'var(--fabric-edge)',
-              cursor: 'pointer',
-            }}
-          >
-            <div>
-              <div style={{ fontSize: 13, fontWeight: 600 }}>
-                {t('channels.enable', { channel: channelName })}
-              </div>
-              <div style={{ fontSize: 12, color: 'var(--fabric-text-dim)' }}>
-                {t('channels.enableDesc')}
-              </div>
-            </div>
-            <Switch
-              checked={enabled}
-              onCheckedChange={setEnabled}
-              aria-label={t('channels.enable', { channel: channelName })}
-            />
-          </SwitchRow>
-
-          {schema.map((field) => {
-            const val = config[field.key];
-            const hasStored = Boolean(channel.hasSecret[field.key]);
-            const isCleared = clearSecrets.has(field.key);
-            const fieldLabel = t(field.labelKey);
-            const fieldId = `${fieldIdBase}-${field.key}`;
-
-            if (field.type === 'boolean') {
-              return (
-                <SwitchRow
-                  key={field.key}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 12,
-                    padding: '6px 0',
-                    cursor: 'pointer',
-                  }}
-                >
-                  <span style={{ fontSize: 13, fontWeight: 500 }}>{fieldLabel}</span>
-                  <Switch
-                    checked={Boolean(val)}
-                    onCheckedChange={(checked) => setField(field.key, checked)}
-                    aria-label={fieldLabel}
-                  />
-                </SwitchRow>
-              );
-            }
-
-            if (field.type === 'select' && field.options) {
-              return (
-                <Field key={field.key} as="div">
-                  <FieldLabel>{fieldLabel}</FieldLabel>
-                  <Select
-                    label={fieldLabel}
-                    options={field.options.map((option) => ({
-                      value: option.value,
-                      label: option.labelKey ? t(option.labelKey) : option.label ?? option.value,
-                    }))}
-                    value={String(val ?? field.options[0].value)}
-                    onValueChange={(v) => setField(field.key, v)}
-                  />
-                </Field>
-              );
-            }
-
-            if (field.type === 'textarea') {
-              return (
-                <Field key={field.key} as="div">
-                  <FieldLabel htmlFor={fieldId}>{fieldLabel}</FieldLabel>
-                  <Textarea
-                    id={fieldId}
-                    autoGrow
-                    value={typeof val === 'string' ? val : ''}
-                    onChange={(e) => setField(field.key, e.target.value)}
-                    placeholder={
-                      field.placeholderKey ? t(field.placeholderKey) : field.placeholder
-                    }
-                  />
-                </Field>
-              );
-            }
-
-            return (
-              <Field key={field.key} as="div">
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                  <FieldLabel htmlFor={fieldId}>{fieldLabel}</FieldLabel>
-                  {field.secret && hasStored && !isCleared && (
-                    <Badge size="sm" variant="success">
-                      {t('channels.badge.stored')}
-                    </Badge>
-                  )}
-                  {field.secret && isCleared && (
-                    <Badge size="sm" variant="danger">
-                      {t('channels.badge.willClear')}
-                    </Badge>
-                  )}
+        <fieldset
+          disabled={busy}
+          aria-busy={busy}
+          style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}
+        >
+          <div className="st-form-stack">
+            <SwitchRow
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 12,
+                padding: '8px 12px',
+                borderRadius: 'var(--fabric-cell-radius)',
+                background: 'var(--fabric-panel)',
+                boxShadow: 'var(--fabric-edge)',
+                cursor: 'pointer',
+              }}
+            >
+              <div>
+                <div style={{ fontSize: 13, fontWeight: 600 }}>
+                  {t('channels.enable', { channel: channelName })}
                 </div>
-                <Input
-                  id={fieldId}
-                  type={field.type === 'password' ? 'password' : field.type === 'url' ? 'url' : 'text'}
-                  value={typeof val === 'string' ? val : ''}
-                  onChange={(e) => setField(field.key, e.target.value)}
-                  placeholder={
-                    hasStored
-                      ? t('channels.placeholder.stored')
-                      : field.placeholderKey
-                        ? t(field.placeholderKey)
-                        : field.placeholder
-                  }
-                  disabled={isCleared}
-                  autoComplete="off"
-                />
-                {field.secret && hasStored && (
-                  <label
+                <div style={{ fontSize: 12, color: 'var(--fabric-text-dim)' }}>
+                  {t('channels.enableDesc')}
+                </div>
+              </div>
+              <Switch
+                checked={enabled}
+                onCheckedChange={(next) => {
+                  setEnabled(next);
+                  setError(null);
+                }}
+                aria-label={t('channels.enable', { channel: channelName })}
+              />
+            </SwitchRow>
+
+            {schema.map((field) => {
+              const val = config[field.key];
+              const hasStored = Boolean(channel.hasSecret[field.key]);
+              const isCleared = clearSecrets.has(field.key);
+              const fieldLabel = t(field.labelKey);
+              const fieldId = `${fieldIdBase}-${field.key}`;
+              const fieldHintId = `${fieldId}-hint`;
+              const describedBy =
+                [field.hintKey || field.hint ? fieldHintId : null, error ? fieldErrorId : null]
+                  .filter(Boolean)
+                  .join(' ') || undefined;
+
+              if (field.type === 'boolean') {
+                return (
+                  <SwitchRow
+                    key={field.key}
                     style={{
-                      display: 'inline-flex',
+                      display: 'flex',
                       alignItems: 'center',
-                      gap: 8,
-                      fontSize: 12,
-                      color: 'var(--fabric-text-mid)',
-                      marginTop: 4,
+                      justifyContent: 'space-between',
+                      gap: 12,
+                      padding: '6px 0',
                       cursor: 'pointer',
                     }}
                   >
-                    <Checkbox
-                      checked={isCleared}
-                      onChange={(e) => toggleClearSecret(field.key, e.target.checked)}
+                    <span style={{ fontSize: 13, fontWeight: 500 }}>{fieldLabel}</span>
+                    <Switch
+                      checked={Boolean(val)}
+                      onCheckedChange={(checked) => setField(field.key, checked)}
+                      aria-label={fieldLabel}
                     />
-                    {t('channels.action.clearStored')}
-                  </label>
-                )}
-                {(field.hintKey || field.hint) && (
-                  <FieldHint>{field.hintKey ? t(field.hintKey) : field.hint}</FieldHint>
-                )}
-              </Field>
-            );
-          })}
+                  </SwitchRow>
+                );
+              }
 
-          {error && <FieldError role="alert">{error}</FieldError>}
-        </div>
+              if (field.type === 'select' && field.options) {
+                return (
+                  <Field key={field.key} as="div">
+                    <FieldLabel>{fieldLabel}</FieldLabel>
+                    <Select
+                      label={fieldLabel}
+                      aria-describedby={describedBy}
+                      options={field.options.map((option) => ({
+                        value: option.value,
+                        label: option.labelKey ? t(option.labelKey) : option.label ?? option.value,
+                      }))}
+                      value={String(val ?? field.options[0].value)}
+                      onValueChange={(v) => setField(field.key, v)}
+                    />
+                  </Field>
+                );
+              }
+
+              if (field.type === 'textarea') {
+                return (
+                  <Field key={field.key} as="div">
+                    <FieldLabel htmlFor={fieldId}>{fieldLabel}</FieldLabel>
+                    <Textarea
+                      id={fieldId}
+                      aria-describedby={describedBy}
+                      autoGrow
+                      autoComplete="off"
+                      data-1p-ignore="true"
+                      data-lpignore="true"
+                      data-bwignore="true"
+                      data-form-type="other"
+                      value={typeof val === 'string' ? val : ''}
+                      onChange={(e) => setField(field.key, e.target.value)}
+                      placeholder={
+                        field.placeholderKey ? t(field.placeholderKey) : field.placeholder
+                      }
+                    />
+                  </Field>
+                );
+              }
+
+              const secretRevealed = field.secret === true && revealedSecrets.has(field.key);
+              const inputValue = typeof val === 'string' ? val : '';
+              const inputPlaceholder = isCleared
+                ? t('channels.badge.willClear')
+                : hasStored
+                  ? t('channels.placeholder.stored')
+                  : field.placeholderKey
+                    ? t(field.placeholderKey)
+                    : field.placeholder;
+              const secretMasked = field.secret === true && CAN_MASK_WITH_TEXT_SECURITY && !secretRevealed;
+              const inputType =
+                field.type === 'password'
+                  ? CAN_MASK_WITH_TEXT_SECURITY
+                    ? 'text'
+                    : 'password'
+                  : field.type === 'url'
+                    ? 'url'
+                    : field.type === 'email'
+                      ? 'email'
+                      : 'text';
+              const commonInputProps = {
+                id: fieldId,
+                name: `channel-${channel.id}-${field.key}`,
+                value: inputValue,
+                onChange: (e: React.ChangeEvent<HTMLInputElement>) => setField(field.key, e.target.value),
+                placeholder: inputPlaceholder,
+                disabled: isCleared,
+                // Key fields/URLs are not site passwords: stop browser and password-manager autofill
+                // heuristics from treating this channel form as a login form.
+                autoComplete: field.secret && !CAN_MASK_WITH_TEXT_SECURITY ? 'new-password' : 'off',
+                autoCapitalize: field.secret ? 'off' : undefined,
+                autoCorrect: field.secret ? 'off' : undefined,
+                spellCheck: field.secret ? false : undefined,
+                'aria-describedby': describedBy,
+                'data-1p-ignore': 'true',
+                'data-lpignore': 'true',
+                'data-bwignore': 'true',
+                'data-form-type': 'other',
+              } as const;
+
+              return (
+                <Field key={field.key} as="div">
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                    <FieldLabel htmlFor={fieldId}>{fieldLabel}</FieldLabel>
+                    {field.secret && hasStored && !isCleared && (
+                      <Badge size="sm" variant="success">
+                        {t('channels.badge.stored')}
+                      </Badge>
+                    )}
+                    {field.secret && isCleared && (
+                      <Badge size="sm" variant="danger">
+                        {t('channels.badge.willClear')}
+                      </Badge>
+                    )}
+                  </div>
+                  {field.secret && CAN_MASK_WITH_TEXT_SECURITY ? (
+                    <InputGroup>
+                      <InputGroupInput
+                        {...commonInputProps}
+                        type={inputType}
+                        className={secretMasked ? 'st-secret-input--masked' : undefined}
+                      />
+                      <button
+                        type="button"
+                        className="st-secret-toggle"
+                        aria-label={t(secretRevealed ? 'channels.action.hideSecret' : 'channels.action.showSecret')}
+                        aria-pressed={secretRevealed}
+                        title={t(secretRevealed ? 'channels.action.hideSecret' : 'channels.action.showSecret')}
+                        disabled={isCleared || busy}
+                        onClick={() => toggleRevealSecret(field.key)}
+                      >
+                        {secretRevealed ? EYE_OFF_ICON : EYE_ICON}
+                      </button>
+                    </InputGroup>
+                  ) : (
+                    <Input {...commonInputProps} type={inputType} />
+                  )}
+                  {field.secret && hasStored && (
+                    <label
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 8,
+                        fontSize: 12,
+                        color: 'var(--fabric-text-mid)',
+                        marginTop: 4,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <Checkbox
+                        checked={isCleared}
+                        onChange={(e) => toggleClearSecret(field.key, e.target.checked)}
+                      />
+                      {t('channels.action.clearStored')}
+                    </label>
+                  )}
+                  {(field.hintKey || field.hint) && (
+                    <FieldHint id={fieldHintId}>{field.hintKey ? t(field.hintKey) : field.hint}</FieldHint>
+                  )}
+                </Field>
+              );
+            })}
+
+            {error && (
+              <FieldError role="alert" id={fieldErrorId}>
+                {error}
+              </FieldError>
+            )}
+          </div>
+        </fieldset>
       )}
     </Modal>
   );

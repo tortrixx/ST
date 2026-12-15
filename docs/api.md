@@ -81,8 +81,8 @@
 | 方法 | 路径 | 权限 | 说明 |
 |---|---|---|---|
 | GET | `/api/channels` | 会话 | `{items}`，固定顺序返回全部 11 个渠道。密钥字段统一替换为 `********`，另给 `secretFields` 与 `hasSecret{field:boolean}`；未配置渠道返回默认值 |
-| PUT | `/api/channels/:id` | 会话 | body：`enabled?`(严格布尔)、`config?`(对象)、`clearSecrets?`(密钥字段名数组)。非密钥字段与已有配置合并；密钥字段为空或等于 `********` 时保留旧值，`clearSecrets` 中的字段被清空；布尔配置项必须传布尔。所有 URL 字段做 SSRF 校验（含 DoH）。返回 `{channel}`（同样掩码）；未知渠道 404；SSRF 失败 400 `SSRF_BLOCKED` |
-| POST | `/api/channels/:id/test` | 会话 | body 可为空或 `{config?, clearSecrets?}`（可测试未保存草稿，按合并规则处理密钥）。直接向该渠道发送一条测试消息，**不要求 enabled、不写投递日志**。返回 `{ok, channelId, error?, responseExcerpt?}`（发送失败仍是 200） |
+| PUT | `/api/channels/:id` | 会话 | body：`enabled?`(严格布尔)、`config?`(对象)、`clearSecrets?`(密钥字段名数组)。非密钥字段与已有配置合并；密钥字段为空或等于 `********` 时保留旧值，`clearSecrets` 中的字段被清空；布尔配置项必须传布尔；Resend 启用（`enabled:true`）时非空 `fromEmail` / `toEmail` 必须是合法邮箱（空值可保存为草稿；关闭状态的旧值可保存以便停用/修复）。所有 URL 字段做 SSRF 校验（含 DoH）。返回 `{channel}`（同样掩码）；未知渠道 404；SSRF 失败 400 `SSRF_BLOCKED`；邮箱格式 400 `VALIDATION_ERROR` |
+| POST | `/api/channels/:id/test` | 会话 | body 可为空或 `{config?, clearSecrets?}`（可测试未保存草稿，按合并规则处理密钥和清除意图）。直接向该渠道发送一条测试消息，**不要求 enabled、不写投递日志**；Resend 用「已逾期 / 今天到期 / 还有 3 天」三条示例订阅渲染 HTML 模板。返回 `{ok, channelId, error?, responseExcerpt?}`（发送失败仍是 200） |
 
 ## 日志
 
@@ -107,7 +107,7 @@
 - `mode='replace'`：先删除 `payment_records`、`subscriptions`、`notification_channels`、`reminder_dedupe`，再写入备份中的设置与数据（单个 D1 batch）。**不删除**管理员凭据、`jwt_secret`、第三方令牌哈希、投递日志、调度记录与汇率缓存。且**空订阅列表必须显式 `allowEmpty: true`**：非布尔值返回 400 `VALIDATION_ERROR`；`false`/缺省返回 400 `RESTORE_ERROR`。
 - `mode='merge'`：按 ID upsert；已有同 ID 订阅/付款被覆盖；渠道配置与现有配置合并（备份中缺失或为 `********` 的密钥保留现有值）；未出现在备份里的现有数据保留。
 - 两种模式都会在写入前校验：每个付款的 `subscriptionId` 必须属于"备份中的订阅 ∪ 数据库已有订阅"（`replace` 模式只认备份内订阅），否则 400 `RESTORE_ERROR`。
-- 渠道：ID 必须是 11 个合法渠道之一（未知 ID 拒绝），`enabled` 为严格布尔，布尔配置项必须为布尔，`updatedAt` 为 ISO 或 `null`，URL 字段做完整 SSRF 校验（失败返回 400 `SSRF_BLOCKED`）。**注意**：`replace` 模式导入"不含密钥"的备份会清空渠道密钥（需重新填写）；`merge` 模式不会。
+- 渠道：ID 必须是 11 个合法渠道之一（未知 ID 拒绝），`enabled` 为严格布尔，布尔配置项必须为布尔，`updatedAt` 为 ISO 或 `null`，URL 字段做完整 SSRF 校验（失败返回 400 `SSRF_BLOCKED`）。**注意**：恢复备份保留历史渠道配置，不因旧的 Resend `fromEmail`（如自动填充后的 `admin`）阻塞整批恢复；启用保存或发送测试时才会校验邮箱并在发送前提示缺项。`replace` 模式导入"不含密钥"的备份会清空渠道密钥（需重新填写）；`merge` 模式不会。
 - 校验失败统一 400：备份内容错误为 `RESTORE_ERROR`、URL 被拦截为 `SSRF_BLOCKED`（消息说明具体条目）；请求体/`allowEmpty` 类型错误为 `VALIDATION_ERROR`。写入阶段若发生非校验类数据库/内部错误，记录 Worker 日志并返回 500 `INTERNAL_ERROR` 通用文案（不回显 SQL/约束细节）。
 
 ## 第三方通知 `/api/notify`

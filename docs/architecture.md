@@ -30,7 +30,7 @@ flowchart LR
 | 路径 | 内容 |
 |---|---|
 | `src/domain/` | 纯领域逻辑：`time`（公历日期/时区）、`lunar`（1900–2100 农历）、`billing`（周期/续订/自动推进/重锚）、`reminders`（双轨提醒）、`currency`（汇率/MRR/ARR/实付） |
-| `src/worker/` | `index.ts`（fetch + scheduled 入口）、`app.ts`（路由挂载、CSRF 守卫、统一错误）、`http.ts`（JSON 解析、安全响应头）、`rate-limit.ts`、`auth/`、`db/repositories.ts`（全部 SQL）、`routes/`、`notify/`（渠道元数据/适配器/脱敏/SSRF）、`scheduler.ts` |
+| `src/worker/` | `index.ts`（fetch + scheduled 入口）、`app.ts`（路由挂载、CSRF 守卫、统一错误）、`http.ts`（JSON 解析、安全响应头）、`rate-limit.ts`、`auth/`、`db/repositories.ts`（全部 SQL）、`routes/`、`notify/`（渠道元数据/适配器/脱敏/SSRF、Resend HTML 邮件模板）、`scheduler.ts` |
 | `src/client/` | `main.tsx`、`App.tsx`（导航、快捷键、命令菜单、弹窗）、`api/client.ts`、`pages/`（总览/分析/日志/设置/登录）、`components/`、`i18n/`、`lib/` |
 | `src/components/fabricui/`、`src/lib/fabricui/` | 无依赖 UI 组件与其原生 JS 引擎（表格、日历、图表、命令菜单、Toast 等） |
 | `public/` | `favicon.svg` 与首屏主题脚本 `theme-init.js`（按 `prefers-color-scheme` 在首屏前设置 `data-theme`；外置以满足 CSP `script-src 'self'`） |

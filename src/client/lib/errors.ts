@@ -58,6 +58,8 @@ const VALIDATION_PATTERNS: Array<[RegExp, string]> = [
   [/Renewal would move nextBillingDate/i, '续订后的账单日超出支持范围（1900–2100 年）。'],
   [/cycles must be/i, '续订周期数需为 1–120 的整数。'],
   [/Invalid channelId/i, '通知渠道无效。'],
+  [/fromEmail must be a valid email/i, '发件人邮箱格式无效，请填写完整邮箱地址（例如 alerts@yourdomain.com）。'],
+  [/toEmail must be a valid email/i, '收件人邮箱格式无效，请填写完整邮箱地址。'],
   [/mode must be/i, '恢复模式无效（merge 或 replace）。'],
   [/backup payload is required/i, '缺少备份数据。'],
   [/backup/i, '备份文件内容无效，请检查后重试。'],
@@ -118,6 +120,18 @@ export function describeChannelFailure(raw?: string | null): string {
   }
   if (/timeout|timed out|abort/i.test(detail)) {
     return '请求超时，请检查网络或目标地址。';
+  }
+  if (/domain is not verified|domain[^\n]{0,40}not verified/i.test(detail)) {
+    return '发件域名尚未在 Resend 验证，请先在 Resend 控制台验证该域名，并让发件邮箱使用已验证的域名。';
+  }
+  if (/only send testing emails to your own|verify a domain at resend/i.test(detail)) {
+    return '当前只能向 Resend 账户自己的邮箱发送测试邮件；请先在 Resend 验证发件域名。';
+  }
+  if (/api key is invalid|api key is not active|api key is suspended|missing api key/i.test(detail)) {
+    return 'Resend API 密钥无效或已停用，请重新创建并填写完整密钥。';
+  }
+  if (/Resend requires apiKey, fromEmail, and toEmail/i.test(detail)) {
+    return '请填写 Resend API 密钥、发件人邮箱和收件人邮箱。';
   }
   if (/headers?json|valid json|requires|missing|must be|invalid|not configured|未配置/i.test(detail)) {
     return '渠道配置不完整或格式无效，请检查必填项、URL 与自定义请求头 JSON。';

@@ -1,4 +1,4 @@
-import { expect, test, type Cookie, type Page } from '@playwright/test';
+import { expect, test, type Cookie, type Page, type Request } from '@playwright/test';
 import fs from 'node:fs';
 
 /**
@@ -802,8 +802,8 @@ test.describe('authenticated app', () => {
     await expect(channelDialog).toContainText('Custom Headers JSON (optional)');
     await expect(channelDialog).toContainText('Body Template (optional)');
     await expect(channelDialog).toContainText('Enable Webhook');
-    const urlInput = channelDialog.locator('input[type="password"]').nth(0);
-    const headersInput = channelDialog.locator('input[type="password"]').nth(1);
+    const urlInput = channelDialog.locator('input[name="channel-webhook-url"]');
+    const headersInput = channelDialog.locator('input[name="channel-webhook-headersJson"]');
     await expect(urlInput).toBeVisible();
     await expect(headersInput).toBeVisible();
     await expect(channelDialog.locator('textarea')).toBeVisible();
@@ -1032,7 +1032,7 @@ test.describe('authenticated app', () => {
     const zhChannelDialog = page.getByTestId('channel-dialog');
     await expect(zhChannelDialog).toBeVisible();
     await expect(zhChannelDialog.getByRole('switch', { name: '启用 Webhook' })).toBeVisible();
-    await zhChannelDialog.locator('input[type="password"]').nth(1).fill('{invalid-json');
+    await zhChannelDialog.locator('input[name="channel-webhook-headersJson"]').fill('{invalid-json');
     await zhChannelDialog.getByRole('button', { name: '发送测试' }).click();
     const zhChannelAlert = zhChannelDialog.getByRole('alert');
     await expect(zhChannelAlert).toBeVisible({ timeout: 15_000 });
@@ -1123,6 +1123,28 @@ test.describe('authenticated app', () => {
     expect(channelCardLayout.direction).toBe('column');
     expect(channelCardLayout.overflow).toBeLessThanOrEqual(1);
     expect(await horizontalOverflow()).toBeLessThanOrEqual(1);
+
+    // The channel dialog (extra fields, hints and three footer actions) is also fullscreen and
+    // fits a 390px phone without horizontal overflow.
+    await page.locator('.st-channel-card').filter({ hasText: 'Resend Email' }).getByRole('button', { name: 'Configure' }).click();
+    const channelDialog = page.getByTestId('channel-dialog');
+    await expect(channelDialog).toBeVisible();
+    const channelBox = await channelDialog.boundingBox();
+    expect(channelBox).not.toBeNull();
+    expect(Math.abs(channelBox!.width - 390)).toBeLessThanOrEqual(2);
+    expect(Math.abs(channelBox!.height - 844)).toBeLessThanOrEqual(4);
+    expect(await horizontalOverflow()).toBeLessThanOrEqual(1);
+    for (const name of ['Send test', 'Cancel', 'Save channel']) {
+      const button = channelDialog.getByRole('button', { name, exact: true });
+      await expect(button).toBeVisible();
+      const b = await button.boundingBox();
+      expect(b, name).not.toBeNull();
+      expect(b!.x + b!.width, `${name} right edge`).toBeLessThanOrEqual(390);
+      expect(b!.y + b!.height, `${name} bottom edge`).toBeLessThanOrEqual(844);
+    }
+    await channelDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(channelDialog).toBeHidden();
+
     await mobileNav.locator('[data-view="overview"]').click();
     await expect(h1).toHaveText(OVERVIEW_HEADING_EN);
     await expect(section.locator('tbody tr[data-id]').first()).toBeVisible();
@@ -1277,5 +1299,114 @@ test.describe('authenticated app', () => {
 
     // Keep the shared cookie fresh for any later run/retry.
     sessionCookies = newCookies;
+  });
+
+  test('I. channel secrets opt out of browser autofill and Send test carries clearSecrets', async ({
+    page,
+  }) => {
+    // Seed a stored Resend secret through the API so the dialog shows the stored-key controls.
+    const put = await page.request.put(`${BASE_URL}/api/channels/resend`, {
+      data: {
+        enabled: true,
+        config: {
+          apiKey: 're_autofill_test_key',
+          fromEmail: 'alerts@example.com',
+          fromName: 'SubsTracker',
+          toEmail: 'me@example.com',
+        },
+      },
+    });
+    expect(put.status()).toBe(200);
+
+    await page.locator('.st-nav [data-view="settings"]').click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Settings');
+    const resendCard = page.locator('.st-channel-card').filter({ hasText: 'Resend Email' });
+    await resendCard.getByRole('button', { name: 'Configure' }).click();
+
+    const dialog = page.getByTestId('channel-dialog');
+    await expect(dialog).toBeVisible();
+    const secret = dialog.locator('input[name="channel-resend-apiKey"]');
+    // Not a type=password field: password managers treat those as site credentials.
+    await expect(secret).toHaveAttribute('type', 'text');
+    await expect(secret).toHaveClass(/st-secret-input--masked/);
+    await expect(secret).toHaveAttribute('autocomplete', 'off');
+    await expect(secret).toHaveAttribute('data-lpignore', 'true');
+    await expect(secret).toHaveAttribute('data-1p-ignore', 'true');
+    await expect(secret).toHaveAttribute('data-form-type', 'other');
+    await expect(dialog.locator('form')).toHaveAttribute('autocomplete', 'off');
+
+    // The mask can be lifted without turning the field into a password-manager target.
+    const reveal = dialog.locator('.st-secret-toggle');
+    await expect(reveal).toHaveAttribute('aria-label', 'Show secret');
+    await reveal.click();
+    await expect(secret).not.toHaveClass(/st-secret-input--masked/);
+    await expect(secret).toHaveAttribute('type', 'text');
+    await expect(reveal).toHaveAttribute('aria-label', 'Hide secret');
+    await reveal.click();
+    await expect(secret).toHaveClass(/st-secret-input--masked/);
+
+    // Email fields opt out too and explain the Resend verified-domain requirement.
+    const fromEmail = dialog.locator('input[name="channel-resend-fromEmail"]');
+    await expect(fromEmail).toHaveAttribute('type', 'email');
+    await expect(fromEmail).toHaveAttribute('autocomplete', 'off');
+    await expect(fromEmail).toHaveAttribute('data-form-type', 'other');
+    await expect(dialog).toContainText('Use an address on a domain verified in Resend');
+
+    // Checking "clear stored secret" must also apply to the test request (not just save).
+    await dialog.getByText('Clear stored secret (applies to test and save)').click();
+    await expect(dialog).toContainText('Will clear');
+    await expect(secret).toBeDisabled();
+    // Hold the test request briefly so the in-flight state can be exercised: Ctrl/Cmd+Enter must
+    // not bypass the busy guard and save while the test is still pending.
+    const gateControl: { release?: () => void } = {};
+    const gate = new Promise<void>((resolve) => {
+      gateControl.release = resolve;
+    });
+    await page.route('**/api/channels/resend/test', async (route) => {
+      await gate;
+      await route.continue();
+    });
+    let putDuringTest = 0;
+    const onRequest = (request: Request) => {
+      if (request.method() === 'PUT' && request.url().endsWith('/api/channels/resend')) {
+        putDuringTest += 1;
+      }
+    };
+    page.on('request', onRequest);
+    const testRequest = page.waitForRequest(
+      (request) =>
+        request.url().endsWith('/api/channels/resend/test') && request.method() === 'POST',
+    );
+    await dialog.getByRole('button', { name: 'Send test' }).click();
+    await expect(dialog.getByRole('button', { name: 'Testing…' })).toBeDisabled();
+    const sent = await testRequest;
+    const payload = sent.postDataJSON() as {
+      clearSecrets?: string[];
+      config?: Record<string, unknown>;
+    };
+    expect(payload.clearSecrets).toEqual(['apiKey']);
+    expect(payload.config?.apiKey).toBe('');
+    await page.keyboard.press('Control+Enter');
+    await page.waitForTimeout(100);
+    expect(putDuringTest).toBe(0);
+    gateControl.release?.();
+    page.off('request', onRequest);
+    await expect(dialog.getByRole('alert')).toContainText(
+      'Resend requires apiKey, fromEmail, and toEmail',
+    );
+    await page.unroute('**/api/channels/resend/test');
+
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(dialog).toBeHidden();
+
+    // Leave the shared E2E database tidy: disable the channel and remove the test secret.
+    const cleanup = await page.request.put(`${BASE_URL}/api/channels/resend`, {
+      data: {
+        enabled: false,
+        config: { fromEmail: 'alerts@example.com', fromName: 'SubsTracker', toEmail: 'me@example.com' },
+        clearSecrets: ['apiKey'],
+      },
+    });
+    expect(cleanup.status()).toBe(200);
   });
 });

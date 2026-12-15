@@ -13,7 +13,7 @@
   <img src="https://img.shields.io/badge/Node-22-339933?logo=nodedotjs&logoColor=white" alt="Node 22" />
   <img src="https://img.shields.io/badge/React-19-61dafb?logo=react&logoColor=111111" alt="React 19" />
   <img src="https://img.shields.io/badge/Cloudflare-Workers%20%2B%20D1-f38020?logo=cloudflare&logoColor=white" alt="Cloudflare Workers + D1" />
-  <img src="https://img.shields.io/badge/tests-120%20Vitest%20%2B%208%20Playwright-2ea44f" alt="Tests: 120 Vitest + 8 Playwright" />
+  <img src="https://img.shields.io/badge/tests-138%20Vitest%20%2B%209%20Playwright-2ea44f" alt="Tests: 138 Vitest + 9 Playwright" />
   <img src="https://img.shields.io/badge/i18n-EN%20%2F%20%E4%B8%AD%E6%96%87-111111" alt="i18n: EN / 中文" />
 </p>
 
@@ -41,6 +41,8 @@
 
 <p align="center"><img src="docs/assets/mobile-zh.png" width="300" alt="手机端（中文，390×844）" /></p>
 
+<p align="center"><img src="docs/assets/email-preview.png" width="520" alt="Resend 邮件模板（渠道测试的三条示例订阅）" /></p>
+
 ## 为什么是 SubsTracker
 
 订阅散落在信用卡账单、应用商店和邮箱里。SubsTracker 把它们集中到一块自己掌控的面板：
@@ -57,7 +59,7 @@
 | 订阅与续订 | 3 种状态 × 3 种续订策略（手动 / 自动顺延 / 按实付日重置）；每周、每月、每季、每年或自定义 1–1000 天/月/年；行内一键续订与付款流水。 |
 | 日期与账单 | `YYYY-MM-DD` 公历日期 + 时区语义分离；月末锚定（`1/31 → 2/28 → 3/31`）；农历闰月按真实月序推进、大小月钳制。 |
 | 双轨提醒 | 提前偏移 0–365 天（最多 10 个，默认 7/3/1/0），摘要窗口 `localHour >= digestHour` 起当天可补发并去重；逾期重复 1–168 小时（默认关闭），按小时桶发送。 |
-| 通知渠道 | Telegram、Bark、NotifyX、Webhook、企业微信、Resend、Gotify、ServerChan、PushPlus、ntfy、WPush；单渠道测试、密钥只写、响应脱敏。 |
+| 通知渠道 | Telegram、Bark、NotifyX、Webhook、企业微信、Resend、Gotify、ServerChan、PushPlus、ntfy、WPush；单渠道测试、密钥只写、响应脱敏；Resend 支持简约 HTML 邮件模板（含纯文本回退与示例测试预览）。 |
 | 分析与统计 | MRR / ARR、本月/本年实付、未来 7/30 天现金流、分类 MRR/ARR；11 种币种，汇率 24h 缓存并标注 `live` / `cache` / `fallback`。 |
 | 界面与 i18n | 亮暗主题跟随浏览器/系统 `prefers-color-scheme` 自动切换；默认中文，EN / 中文切换并记住选择；居中弹窗、`⌘K` 命令菜单、快捷键；≤920px 底部导航、≤720px 卡片列表与全屏弹窗，移动端安全区与触摸目标适配。 |
 | 备份与恢复 | `version: 4` JSON 备份，合并 / 替换两种模式；恢复前整批校验；默认不含渠道密钥；不涉及管理员凭据、令牌与日志。 |
@@ -105,7 +107,7 @@ npx wrangler deploy                      # 静态资源 + API + 每小时 Cron +
 | `npm run e2e` | Playwright 浏览器 E2E：自动构建并在 `127.0.0.1:8788` 启动隔离 Worker（`.wrangler/e2e-<port>` 独立 D1） |
 | `npm run e2e:headed` / `e2e:report` / `e2e:install` | 有头调试 / 打开 HTML 报告 / 安装 Playwright Chromium（CI 用；本地 Chrome 可跳过） |
 
-质量基线：Vitest **14 个文件 / 120 个用例**；Playwright **8 个用例**（A–H，约 45–55 秒）。CI 的 `quality` job 依次跑生产依赖审计、typecheck、单测与构建，`e2e` job 跑浏览器 E2E；所有 GitHub Actions 固定到 commit SHA。本地 Cron 手动触发、`.dev.vars`、迁移与排障见 [docs/development.md](docs/development.md)。
+质量基线：Vitest **15 个文件 / 138 个用例**；Playwright **9 个用例**（A–I，约 45–55 秒）。CI 的 `quality` job 依次跑生产依赖审计、typecheck、单测与构建，`e2e` job 跑浏览器 E2E；所有 GitHub Actions 固定到 commit SHA。本地 Cron 手动触发、`.dev.vars`、迁移与排障见 [docs/development.md](docs/development.md)。
 
 ## 语言与快捷键
 

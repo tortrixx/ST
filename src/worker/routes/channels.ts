@@ -2,15 +2,17 @@ import { Hono } from 'hono';
 import type { ChannelId } from '../../domain/types';
 import type { AppEnv } from '../env';
 import { requireAuth } from '../auth/middleware';
-import { getChannel, listChannels, upsertChannel, type ChannelRow } from '../db/repositories';
+import { getAppSettings, getChannel, listChannels, upsertChannel, type ChannelRow } from '../db/repositories';
 import {
   CHANNEL_META,
   booleanConfigFields,
   isChannelId,
   maskChannelConfig,
   mergeChannelConfig,
+  validateChannelConfig,
 } from '../notify/channel';
 import { dispatchToChannel } from '../notify/dispatch';
+import { buildResendTestMessage } from '../notify/email-template';
 import { validateExternalUrlAsync } from '../notify/ssrf';
 import { isPlainObject, jsonBodyError, readJsonObject } from '../http';
 
@@ -84,6 +86,15 @@ channelRoutes.put('/:id', async (c) => {
       return c.json({ error: `${field} must be a boolean`, code: 'VALIDATION_ERROR' }, 400);
     }
   }
+  // Only enabled configs need to be deliverable. Keeping disabled drafts (including legacy
+  // autofilled values) saveable lets users disable or repair a broken channel instead of being
+  // blocked by validation on every PUT.
+  if (enabled) {
+    const configError = validateChannelConfig(rawId, mergedConfig);
+    if (configError) {
+      return c.json({ error: configError, code: 'VALIDATION_ERROR' }, 400);
+    }
+  }
 
   // Validate SSRF constraints (including DNS-over-HTTPS answers) for any non-empty URL fields
   const meta = CHANNEL_META[rawId];
@@ -139,6 +150,19 @@ channelRoutes.post('/:id/test', async (c) => {
       return c.json({ error: `${field} must be a boolean`, code: 'VALIDATION_ERROR' }, 400);
     }
   }
+  const configError = validateChannelConfig(rawId, testConfig);
+  if (configError) {
+    return c.json({ error: configError, code: 'VALIDATION_ERROR' }, 400);
+  }
+
+  const testMessage =
+    rawId === 'resend'
+      ? buildResendTestMessage(new Date(), (await getAppSettings(c.env.DB)).timezone)
+      : {
+          title: '[SubsTracker] Test Notification',
+          body: `Test notification from SubsTracker channel "${CHANNEL_META[rawId].label}" at ${new Date().toISOString()}.`,
+          metadata: { type: 'channel_test', channelId: rawId },
+        };
 
   const result = await dispatchToChannel(
     {
@@ -147,11 +171,7 @@ channelRoutes.post('/:id/test', async (c) => {
       config: testConfig,
       updatedAt: existing.updatedAt,
     },
-    {
-      title: '[SubsTracker] Test Notification',
-      body: `Test notification from SubsTracker channel "${CHANNEL_META[rawId].label}" at ${new Date().toISOString()}.`,
-      metadata: { type: 'channel_test', channelId: rawId },
-    },
+    testMessage,
   );
 
   return c.json({

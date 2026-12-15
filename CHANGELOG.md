@@ -19,19 +19,28 @@
 - **亮暗主题改为跟随浏览器**：按 `prefers-color-scheme` 自动选择并监听运行中的变化（无需刷新）；移除顶栏 / 登录页的主题按钮、命令菜单的切主题入口及 `substracker_theme` 手动持久化，`theme-init.js` 在首屏前按媒体查询设置 `data-theme` 并清理旧 key；`theme-color` 按配色方案提供两套 meta。
 - **语言默认简体中文**：首次访问不再读取 `navigator.languages`（即使浏览器是 `en-US` 也显示中文）；显式 `EN / 中文` 切换仍写入 `substracker_locale`，`<html lang>`、标题、日期与图表语言同步更新。
 - **移动端 UI 打磨**：`viewport-fit=cover` + 安全区留白覆盖顶栏、底部导航和全屏弹窗；≤720px 的按钮/输入/选择器/日期触发器放大到 40–44px，输入字号 16px 以免 iOS 自动缩放；通知渠道卡片操作区换行、图表高度收敛、表格卡片操作按钮 40px、底部导航增加当前项指示线；顶栏移除主题按钮后 ≤640px 控件更宽松。
+- **Resend 邮件模板重做**：白底卡片 + 细线 + 状态胶囊的简约 HTML 版式（含纯文本回退）；结构化提醒展示下次账单日、金额/周期、续订策略、分类、农历与备注，并全部转义；`/api/notify` 等任意文本回退为普通段落；渠道测试发送「已逾期 / 今天到期 / 还有 3 天」三条示例订阅预览。
 - 2026-12-14 首次生产部署：浏览器 OAuth 登录 → 远程 D1 迁移 → 构建 → `wrangler deploy`；部署后立即用 `BOOTSTRAP_ADMIN_PASSWORD` 完成管理员初始化并删除该 secret，管理员凭据不入仓库。
 - 删除 `742389.xyz` 原有冲突 CNAME（指向 `lady.ns.cloudflare.com`，导致 Error 1000），由 Worker 自定义域名记录接管；Zone 开启 Always Use HTTPS，并关闭 Cloudflare Web Analytics 自动注入，避免与 `script-src 'self'` CSP 冲突。
 - 生产 Cron 链路验证：临时将 `0 * * * *` 提前为每分钟触发后恢复（传播期间共 12 次运行）；实测 ntfy 超时/429 重试、第 4 次成功后的去重与真实送达，随后清理测试订阅、渠道、日志与测试备份；首个自然整点运行待 2026-12-15 00:00 CST 观察。
+
+### Fixed
+
+- **通知渠道 API key 被浏览器自动填充**：渠道弹窗表单设 `autocomplete="off"`，密钥输入改为文本输入 + CSS 文本掩码（加显示/隐藏按钮），不再使用 `type=password`，并带专用 `name` 与 1Password/LastPass/Bitwarden 忽略提示（旧浏览器才回退到 password + new-password）；邮箱/文本字段也加忽略提示。浏览器不再把站点登录用户名/密码填入 `fromEmail`、API key 或 URL 密钥字段。Resend 的 `fromEmail`/`toEmail` 改为 email 输入并新增字段提示。
+- **Resend 发信失败**：`/emails` 请求补上 Resend API 必填的 `User-Agent` 头（Cloudflare Workers 的 `fetch` 不自动添加，会被拒绝为 403 / 1010）；同时补上 `html` 模板载荷和 `text` 回退，启用保存和发送测试时校验 `fromEmail`/`toEmail` 语法必须是合法邮箱（空值可保存为草稿；关闭状态与旧备份保留原值以便停用/修复，避免历史数据把整批恢复卡死），拒绝被自动填充成 `admin` 这类用户名。
+- **清除已存密钥后的测试**：渠道「发送测试」现在也传 `clearSecrets`，不再拿旧密钥测试；测试进行中锁定表单并禁用保存/关闭（`Ctrl/⌘+Enter` 也不能绕过），编辑字段或切换开关会清除旧错误；Resend 的域名未验证 / 只能发给账号邮箱 / 缺必填项 / API key 无效等失败给出可操作的中文提示。
 
 ### Docs
 
 - README 增加线上实例入口、自定义域名部署前置与初始化提醒；ROADMAP 新增生产实例状态；部署 workflow 的 Token 权限注释与校验提示同步更新。
 - 对齐主题跟随浏览器、默认中文与移动端优化的说明：更新 README、`docs/guide.md`、`docs/architecture.md`、`docs/development.md`、`docs/lessons-learned.md` 与 PR 模板检查项，并重生成 `docs/assets/` 的 6 张界面截图。
+- 更新渠道测试说明：Resend 发件域名/邮箱校验（启用保存与测试；旧备份兼容）、`User-Agent` 与 HTML 模板、渠道发送测试的三条示例订阅；新增 `docs/assets/email-preview.png` 邮件预览截图。
 
 ### Tests
 
-- 新增 `tests/client/i18n.test.ts`（4 个用例）：默认简体中文（即使浏览器为英文）、存储偏好、非法值回退、显式切换持久化；Vitest 基线 14 个文件 / 120 个用例。
-- Playwright：上下文使用 `locale: 'en-US'` 与 `colorScheme: 'dark'`，覆盖默认中文、`prefers-color-scheme` 明暗两态与运行中即时切换、旧 `substracker_theme` 清理、手动主题入口移除；移动端断言 40px 触摸目标、堆叠渠道卡片与 320px 无横向溢出。
+- 新增 `tests/client/i18n.test.ts`（4 个用例）：默认简体中文（即使浏览器为英文）、存储偏好、非法值回退、显式切换持久化。
+- 新增 `tests/worker/resend-email.test.ts`（18 个用例）：HTML/纯文本模板与转义、农历/状态胶囊/示例邮件、Resend 请求头（含 User-Agent）与载荷、失败提示本地化、旧 metadata 兼容、样例时区与分类原型键、邮箱校验（启用 PUT / 测试）；当前 Vitest 基线 15 个文件 / 138 个用例。
+- Playwright（当前 9 个用例，A–I）：上下文使用 `locale: 'en-US'` 与 `colorScheme: 'dark'`，覆盖默认中文、`prefers-color-scheme` 明暗两态与运行中即时切换、旧 `substracker_theme` 清理、手动主题入口移除；移动端断言 40px 触摸目标、堆叠渠道卡片与 320px 无横向溢出；新增 I 用例覆盖密钥字段的自动填充 opt-out 属性、`clearSecrets` 随测试发送与保存/清理流程。
 
 ## [4.0.0] - 2026-12-14
 

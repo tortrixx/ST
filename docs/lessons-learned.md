@@ -247,6 +247,16 @@
 
 **规则**：审计的 P2 也应当用"可复现步骤 + 真实数值/截图"确认，再决定是否值得修；默认值/令牌改动要回归明暗主题；离线状态是独立状态，不要复用登录态。
 
+### 2.9 通知渠道：密码管理器抢字段与 Resend 发送失败
+
+**现象**：设置渠道 API key 时浏览器自动填入站点登录用户名/密码；生产 Resend 配置里 `fromEmail` 被保存成了 `admin`，测试邮件发不出去。
+
+**根因**：渠道弹窗是一个带 `type=password` 和提交按钮的表单，Chrome 会把它当登录/注册表单（`autocomplete="off"` 对 password 字段无效），把保存的账号密码填进 API key 和邻近邮箱字段；而 Resend API 还要求 `User-Agent`（Cloudflare Workers 的 `fetch` 不自动添加）并会校验已验证发件域名。
+
+**修复**：密钥输入改为 `type=text` + `-webkit-text-security: disc` 掩码和显示/隐藏按钮（只有不支持该 CSS 的旧浏览器才回退 password+new-password），表单和所有字段加自动填充 opt-out；`fromEmail`/`toEmail` 改为 email 输入，启用保存与发送测试时做基本邮箱语法校验（关闭状态保留旧值，允许停用/修复，恢复旧备份不被阻塞）；Resend 请求带 `User-Agent: SubsTracker/4.0.0`，支持 `html`+`text` 双版本，失败时对未验证域名、API key 无效等给出指引。测试中样例日期用设置的时区算，不能用 UTC。
+
+**规则**：密码管理器按字段语义（`type=password`）与表单结构猜测，不遵守 `autocomplete=off`；密钥字段不要用 password 类型或要准备更可靠的替代。外部 API 的必需请求头要核对官方文档；保存校验必须区分“可停用的旧草稿”和“可以启用的新配置”，不要让历史坏数据把自己锁在门外。
+
 ## 3. 测试与 CI
 
 ### 3.1 E2E 并发与数据隔离
@@ -287,7 +297,7 @@ E2E 用例 C 的偶发失败最终定位到两个真实产品问题（焦点抢�
 
 ### 3.5 测试基线与文档同步
 
-当前基线：Vitest **14 个文件 / 120 个用例**（`tests/domain` 5 文件、`tests/worker` 6 文件、`tests/acceptance` 2 文件、`tests/client` 1 文件）；Playwright **8 个用例**（A–H）。测试数量会随审计修复继续增长：**以 `README.md` 与 `docs/development.md` 的"质量基线/当前基线"和 CI 输出为准**；增删测试时同步更新这两处、`CHANGELOG.md` 与 README badge，避免在更多地方重复硬编码数字。CI 是最终事实来源。
+当前基线：Vitest **15 个文件 / 138 个用例**（`tests/domain` 5 文件、`tests/worker` 7 文件、`tests/acceptance` 2 文件、`tests/client` 1 文件）；Playwright **9 个用例**（A–I）。测试数量会随审计修复继续增长：**以 `README.md` 与 `docs/development.md` 的"质量基线/当前基线"和 CI 输出为准**；增删测试时同步更新这两处、`CHANGELOG.md` 与 README badge，避免在更多地方重复硬编码数字。CI 是最终事实来源。
 
 ### 3.6 本地 SQLite ≠ 生产 D1：LIKE 与查询预算
 

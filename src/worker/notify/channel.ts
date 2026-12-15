@@ -138,6 +138,45 @@ export const CHANNEL_META: Record<ChannelId, ChannelMeta> = {
   },
 };
 
+const EMAIL_PATTERN = /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/;
+
+function isValidEmail(value: string): boolean {
+  const email = value.trim();
+  if (email.length > 254 || !EMAIL_PATTERN.test(email)) return false;
+  const at = email.lastIndexOf('@');
+  const local = email.slice(0, at);
+  const domain = email.slice(at + 1);
+  if (!local || local.length > 64 || !domain || domain.length > 253) return false;
+  if (local.startsWith('.') || local.endsWith('.') || local.includes('..')) return false;
+  const labels = domain.split('.');
+  if (labels.length < 2) return false;
+  return labels.every(
+    (label) =>
+      label.length <= 63 &&
+      /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$/.test(label),
+  );
+}
+
+/**
+ * Validate the plain field values a channel needs before we try to send (and before saving them).
+ * Resend's from/to fields must be single email addresses; an autofilled account username such as
+ * "admin" used to be saved and surfaced only as an opaque upstream HTTP error later.
+ */
+export function validateChannelConfig(id: ChannelId, config: Record<string, unknown>): string | null {
+  if (id === 'resend') {
+    for (const field of ['fromEmail', 'toEmail']) {
+      const val = config[field];
+      // Incomplete configs (missing/blank addresses) are allowed to be saved as drafts; the
+      // adapter reports the missing required fields when a test/send is attempted.
+      if (val === undefined || val === null || (typeof val === 'string' && val.trim() === '')) continue;
+      if (typeof val !== 'string' || !isValidEmail(val)) {
+        return `${field} must be a valid email address`;
+      }
+    }
+  }
+  return null;
+}
+
 export function isChannelId(value: string): value is ChannelId {
   return (ALL_CHANNEL_IDS as readonly string[]).includes(value);
 }
