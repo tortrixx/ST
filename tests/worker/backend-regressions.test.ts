@@ -4,6 +4,7 @@ import {
   applyAutoAdvanceInDb,
   createSubscription,
   getSubscriptionById,
+  getExchangeRatesWithCache,
   listAllPayments,
   listPaymentsBySubscription,
   listSchedulerRuns,
@@ -68,6 +69,40 @@ describe('Backend behavior regressions: scheduler isolation, CAS, re-anchor, pai
     vi.useRealTimers();
     resetTestDnsResolver();
     vi.restoreAllMocks();
+  });
+
+  it('rejects empty or mismatched live rates and preserves a usable stale cache', async () => {
+    const db = new MockD1Database();
+    const fetchMock = vi.spyOn(globalThis, 'fetch');
+    const now = new Date('2026-05-10T00:00:00Z');
+    fetchMock.mockResolvedValueOnce(Response.json({ base: 'CNY', rates: { USD: 0.15, CNY: 9, EUR: -2, pln: 0.55 } }));
+    const live = await getExchangeRatesWithCache(db, now);
+    expect(live.source).toBe('live');
+    expect(live.rates).toMatchObject({ USD: 0.15, CNY: 1, PLN: 0.55 });
+    expect(live.rates.EUR).toBeGreaterThan(0);
+    expect((await getExchangeRatesWithCache(db, now)).source).toBe('cache');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const later = new Date('2026-05-12T00:00:00Z');
+    for (const payload of [{ rates: {} }, { rates: { USD: 0 } }, { base: 'EUR', rates: { USD: 1.2 } }]) {
+      fetchMock.mockResolvedValueOnce(Response.json(payload));
+      expect(await getExchangeRatesWithCache(db, later)).toMatchObject({
+        source: 'cache', fetchedAt: now.toISOString(), rates: { USD: 0.15 },
+      });
+    }
+  });
+
+  it('bounds exchange-rate downloads by UTF-8 bytes and cancels oversized streams', async () => {
+    const cancel = vi.fn();
+    const stream = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode(JSON.stringify({ rates: { USD: 0.15 }, note: '元'.repeat(90000) })));
+      },
+      cancel,
+    });
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(stream));
+    const rates = await getExchangeRatesWithCache(new MockD1Database());
+    expect(rates.source).toBe('fallback');
+    expect(cancel).toHaveBeenCalledOnce();
   });
 
   it('F-01: an invalid lunar auto_advance subscription is isolated and does not abort the scheduler run', async () => {

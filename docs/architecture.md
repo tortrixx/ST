@@ -13,6 +13,10 @@ flowchart LR
   W -->|DoH / 汇率| N[Cloudflare DoH<br/>frankfurter.dev]
 ```
 
+## 界面加载与状态
+
+总览随入口加载，分析、设置和订阅弹窗按需加载。所有视图共用一份样式表。工作区刷新后只接收最后一次请求的结果，退出时使未完成的刷新失效。黑白灰用于导航与操作，状态色始终配合文字。邮件依据提醒规则键选择单条提醒标题，主题行可独立变化。
+
 ## 技术栈
 
 | 层 | 选型 |
@@ -29,13 +33,13 @@ flowchart LR
 
 | 路径 | 内容 |
 |---|---|
-| `src/domain/` | 纯领域逻辑：`time`（公历日期/时区）、`lunar`（1900–2100 农历）、`billing`（周期/续订/自动推进/重锚）、`reminders`（双轨提醒）、`currency`（汇率/MRR/ARR/实付） |
+| `src/domain/` | 纯领域逻辑：`time`（公历日期/时区）、`lunar`（1900–2100 农历）、`billing`（周期/续订/自动推进/重锚）、`reminders`（双轨提醒）、`expiry`（总览、详情、邮件与仪表盘共用的七天到期窗口）、`currency`（汇率/MRR/ARR/实付） |
 | `src/worker/` | `index.ts`（fetch + scheduled 入口）、`app.ts`（路由挂载、CSRF 守卫、统一错误）、`http.ts`（JSON 解析、安全响应头）、`rate-limit.ts`、`auth/`、`db/repositories.ts`（全部 SQL）、`routes/`、`notify/`（渠道元数据/适配器/脱敏/SSRF、Resend HTML 邮件模板）、`scheduler.ts` |
 | `src/client/` | `main.tsx`、`App.tsx`（导航、快捷键、命令菜单、弹窗）、`api/client.ts`、`pages/`（总览/分析/日志/设置/登录）、`components/`、`i18n/`、`lib/` |
 | `src/components/fabricui/`、`src/lib/fabricui/` | 无依赖 UI 组件与其原生 JS 引擎（表格、日历、图表、命令菜单、Toast 等） |
 | `public/` | `favicon.svg` 与首屏主题脚本 `theme-init.js`（按 `prefers-color-scheme` 在首屏前设置 `data-theme`；外置以满足 CSP `script-src 'self'`） |
 | `migrations/` | D1 Schema（`0001_init.sql`）；后续变更追加新迁移 |
-| `tests/` | `domain/`、`worker/`（`mock-d1.ts` 内存 D1）、`acceptance/` |
+| `tests/` | `client/`、`domain/`、`worker/`（`mock-d1.ts` 内存 D1）、`acceptance/` |
 | `e2e/`、`scripts/` | Playwright 用例与本地隔离测试服务器脚本 |
 | `docs/` | 本套文档；`docs/assets/` 存放截图 |
 

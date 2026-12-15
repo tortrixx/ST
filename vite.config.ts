@@ -23,6 +23,8 @@ export default defineConfig({
     },
   },
   build: {
+    // One stylesheet keeps layout and cascade stable while lazy pages load.
+    cssCodeSplit: false,
     outDir: 'dist',
     emptyOutDir: true,
   },

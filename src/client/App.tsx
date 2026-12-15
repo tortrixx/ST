@@ -7,21 +7,24 @@ import {
   type SubscriptionDto,
 } from '@/client/api/client';
 import { LanguageSwitch } from '@/client/components/LanguageSwitch';
-import { SubscriptionDialog } from '@/client/components/SubscriptionDialog';
 import { formatCategoryLabel } from '@/client/lib/format';
 import { useSystemTheme } from '@/client/lib/theme';
 import { getErrorMessage } from '@/client/lib/errors';
 import { t as translate, useT } from '@/client/i18n';
-import { AnalyticsPage } from '@/client/pages/AnalyticsPage';
 import { AuthGate } from '@/client/pages/AuthGate';
 import { LogsPage } from '@/client/pages/LogsPage';
 import { OverviewPage } from '@/client/pages/OverviewPage';
-import { SettingsPage } from '@/client/pages/SettingsPage';
 import { Button } from '@/components/fabricui/button';
 import { CommandMenu, type CommandGroup, type CommandItem } from '@/components/fabricui/command';
 import { Skeleton } from '@/components/fabricui/skeleton';
 import { Toaster, toast } from '@/components/fabricui/toast';
 import { TooltipProvider } from '@/components/fabricui/tooltip';
+
+const SubscriptionDialog = React.lazy(async () => ({
+  default: (await import('@/client/components/SubscriptionDialog')).SubscriptionDialog,
+}));
+const AnalyticsPage = React.lazy(async () => ({ default: (await import('@/client/pages/AnalyticsPage')).AnalyticsPage }));
+const SettingsPage = React.lazy(async () => ({ default: (await import('@/client/pages/SettingsPage')).SettingsPage }));
 
 type AppView = 'overview' | 'analytics' | 'logs' | 'settings';
 
@@ -72,7 +75,8 @@ export function App() {
 
   // Global subscription dialog (create or edit)
   const [dialogOpen, setDialogOpen] = React.useState(false);
-  const [editingSubId, setEditingSubId] = React.useState<string | null>(null);
+  // undefined until the first open. Keep the mounted dialog for native focus restoration.
+  const [editingSubId, setEditingSubId] = React.useState<string | null>();
 
   // Global CommandMenu (rendered at root stacking context outside sticky topbar)
   const [cmdOpen, setCmdOpen] = React.useState(false);
@@ -91,13 +95,18 @@ export function App() {
     }
   }, []);
 
+  // A slow previous refresh must not undo a newer edit or repopulate a signed-out shell.
+  const refreshVersion = React.useRef(0);
   const refreshData = React.useCallback(async () => {
+    const version = ++refreshVersion.current;
     setDataLoading(true);
     try {
       const [dash, subs] = await Promise.all([api.getDashboard(), api.listSubscriptions()]);
+      if (version !== refreshVersion.current) return;
       setDashboard(dash);
       setSubscriptions(subs.items);
     } catch (err) {
+      if (version !== refreshVersion.current) return;
       if (err instanceof ApiError && err.status === 401) {
         // Central 401 handler (`st:unauthorized`) switches the shell to the sign-in screen.
         return;
@@ -106,7 +115,7 @@ export function App() {
         description: getErrorMessage(err, 'session.workerUnreachable'),
       });
     } finally {
-      setDataLoading(false);
+      if (version === refreshVersion.current) setDataLoading(false);
     }
   }, []);
 
@@ -114,10 +123,13 @@ export function App() {
   React.useEffect(() => {
     const onUnauthorized = () => {
       setSession((prev) => (prev ? { ...prev, authenticated: false } : prev));
+      refreshVersion.current++;
+      setDataLoading(false);
       setDashboard(null);
       setSubscriptions([]);
       setCmdOpen(false);
       setDialogOpen(false);
+      setEditingSubId(undefined);
       toast.error(translate('session.expired'));
     };
     window.addEventListener('st:unauthorized', onUnauthorized);
@@ -149,10 +161,13 @@ export function App() {
   const handleLogout = React.useCallback(async () => {
     try {
       await api.logout();
+      refreshVersion.current++;
+      setDataLoading(false);
       setDashboard(null);
       setSubscriptions([]);
       setCmdOpen(false);
       setDialogOpen(false);
+      setEditingSubId(undefined);
       setSession((prev) =>
         prev
           ? { ...prev, authenticated: false }
@@ -461,11 +476,13 @@ export function App() {
                   onRefresh={refreshData}
                 />
               )}
-              {view === 'analytics' && (
-                <AnalyticsPage dashboard={dashboard} subscriptions={subscriptions} theme={theme} />
-              )}
-              {view === 'logs' && <LogsPage subscriptions={subscriptions} />}
-              {view === 'settings' && <SettingsPage onSettingsChanged={refreshData} />}
+              <React.Suspense fallback={<Skeleton shape="block" height={160} />}>
+                {view === 'analytics' && (
+                  <AnalyticsPage dashboard={dashboard} subscriptions={subscriptions} theme={theme} />
+                )}
+                {view === 'logs' && <LogsPage subscriptions={subscriptions} />}
+                {view === 'settings' && <SettingsPage onSettingsChanged={refreshData} />}
+              </React.Suspense>
             </main>
 
             <nav className="st-mobile-nav" aria-label={t('app.mobileNav')}>
@@ -499,15 +516,19 @@ export function App() {
               />
             </div>
 
-            <SubscriptionDialog
-              open={dialogOpen}
-              onOpenChange={setDialogOpen}
-              subscriptionId={editingSubId}
-              defaultCurrency={dashboard?.defaultCurrency ?? 'CNY'}
-              defaultToday={dashboard?.today}
-              existingCategories={existingCategories}
-              onSaved={refreshData}
-            />
+            {editingSubId !== undefined && (
+              <React.Suspense fallback={<span role="status">{t('common.loading')}</span>}>
+                <SubscriptionDialog
+                  open={dialogOpen}
+                  onOpenChange={setDialogOpen}
+                  subscriptionId={editingSubId}
+                  defaultCurrency={dashboard?.defaultCurrency ?? 'CNY'}
+                  defaultToday={dashboard?.today}
+                  existingCategories={existingCategories}
+                  onSaved={refreshData}
+                />
+              </React.Suspense>
+            )}
           </div>
         )}
       </div>

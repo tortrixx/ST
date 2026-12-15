@@ -25,7 +25,7 @@ export namespace ChartKit {
 export class LineChart {
     /**
      * @param {HTMLElement} el
-     * @param {{ labels: any[], series: { name: string, values: number[], color: string, gradient?: string[], area?: boolean, width?: number }[],
+     * @param {{ labels: any[], series: { name: string, values: number[], color: string, gradient?: string[], area?: boolean, width?: number, dashed?: boolean }[],
      *   format?: (v: number) => string, axis?: (v: number) => string, ticks?: "days" | "months" | "all",
      *   readout?: "callouts" | "tooltip", glow?: boolean, title?: string }} opts
      */
@@ -38,6 +38,7 @@ export class LineChart {
             gradient?: string[];
             area?: boolean;
             width?: number;
+            dashed?: boolean;
         }[];
         format?: (v: number) => string;
         axis?: (v: number) => string;
@@ -56,6 +57,7 @@ export class LineChart {
             gradient?: string[];
             area?: boolean;
             width?: number;
+            dashed?: boolean;
         }[];
         format?: (v: number) => string;
         axis?: (v: number) => string;

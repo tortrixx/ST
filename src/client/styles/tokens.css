@@ -4,47 +4,47 @@
 
 :root,
 [data-theme="dark"] {
-  --fabric-primary: #9bbaff;
-  --fabric-on-primary: #102148;
-  --fabric-page: #101522;
-  --fabric-surface: #191f2e;
-  --fabric-panel: #1e2637;
-  --fabric-raised: #283348;
-  --fabric-raised-hi: #32405a;
-  --fabric-preview: #26344e;
-  --fabric-text: #eff3fd;
-  --fabric-text-mid: #c4cee0;
-  --fabric-text-dim: #a5b3ca;
-  --fabric-text-faint: #495670;
-  --fabric-icon: #a5b3ca;
+  --fabric-primary: #f2f2f2;
+  --fabric-on-primary: #171717;
+  --fabric-page: #111111;
+  --fabric-surface: #1a1a1a;
+  --fabric-panel: #202020;
+  --fabric-raised: #282828;
+  --fabric-raised-hi: #343434;
+  --fabric-preview: #303030;
+  --fabric-text: #f2f2f2;
+  --fabric-text-mid: #cecece;
+  --fabric-text-dim: #ababab;
+  --fabric-text-faint: #505050;
+  --fabric-icon: #ababab;
   --fabric-danger: #ff9791;
   --fabric-success: #83dfbc;
-  --fabric-text-rgb: 239 243 253;
+  --fabric-text-rgb: 242 242 242;
   --fabric-danger-rgb: 255 151 145;
   --fabric-success-rgb: 131 223 188;
   --fabric-on-danger: #2b0f0f;
-  --fabric-line: #4c5f80;
-  --fabric-line-hi: #60708c;
-  --fabric-raised-press: #394a66;
-  --fabric-neutral: #8191ac;
-  --fabric-muted: #53627d;
-  --fabric-edge: inset 0 0 0 1px #303c52;
-  --fabric-hairline: #303b50;
-  --fabric-primary-hover: #bad0ff;
+  --fabric-line: #787878;
+  --fabric-line-hi: #737373;
+  --fabric-raised-press: #404040;
+  --fabric-neutral: #939393;
+  --fabric-muted: #626262;
+  --fabric-edge: inset 0 0 0 1px #353535;
+  --fabric-hairline: #343434;
+  --fabric-primary-hover: #dddddd;
   --fabric-knob: rgb(224 224 224 / 0.6);
   --fabric-knob-shadow: none;
-  --fabric-check-edge: inset 0 0 0 1.5px #343434;
+  --fabric-check-edge: inset 0 0 0 1.5px var(--fabric-line);
   --fabric-check-round: transparent;
-  --fabric-check-round-edge: inset 0 0 0 1.5px #4a4a4a;
-  --fabric-check-hover: inset 0 0 0 1.5px #4a4a4a;
-  --fabric-check-round-hover: inset 0 0 0 1.5px #5a5a5a;
-  --fabric-card: #1e2637;
+  --fabric-check-round-edge: inset 0 0 0 1.5px var(--fabric-line);
+  --fabric-check-hover: inset 0 0 0 1.5px #ababab;
+  --fabric-check-round-hover: inset 0 0 0 1.5px #ababab;
+  --fabric-card: #202020;
   --fabric-scrim: rgb(0 0 0 / 0.5);
-  --fabric-selected: #273c66;
-  --fabric-on-selected: #bfd4ff;
+  --fabric-selected: #393939;
+  --fabric-on-selected: #ffffff;
   --fabric-slide-edge: inset 0 0 0 1px rgb(255 255 255 / 0.14);
   --fabric-zone-focus: inset 0 0 0 1.5px rgb(224 224 224 / 0.22);
-  --fabric-tint: rgb(153 183 255 / 0.09);
+  --fabric-tint: rgb(255 255 255 / 0.09);
   --fabric-cloth: 69 68 67;
   --fabric-shimmer: rgb(255 255 255 / 0.14);
   --fabric-weave: 0.72;
@@ -76,48 +76,48 @@
 }
 
 [data-theme="light"] {
-  --fabric-primary: #3157c9;
+  --fabric-primary: #202020;
   --fabric-on-primary: #ffffff;
   color-scheme: light;
-  --fabric-page: #f4f6fb;
+  --fabric-page: #f7f7f6;
   --fabric-surface: #ffffff;
-  --fabric-panel: #f8faff;
-  --fabric-raised: #edf1f8;
-  --fabric-raised-hi: #e2e8f3;
-  --fabric-preview: #e8efff;
-  --fabric-text: #18243b;
-  --fabric-text-mid: #455570;
-  --fabric-text-dim: #586882;
-  --fabric-text-faint: #c2ccdc;
-  --fabric-icon: #60708c;
+  --fabric-panel: #fafafa;
+  --fabric-raised: #f0f0ef;
+  --fabric-raised-hi: #e7e7e6;
+  --fabric-preview: #eaeae9;
+  --fabric-text: #202124;
+  --fabric-text-mid: #484848;
+  --fabric-text-dim: #626262;
+  --fabric-text-faint: #cccccc;
+  --fabric-icon: #737373;
   --fabric-danger: #ad2926;
   --fabric-success: #0b694e;
-  --fabric-text-rgb: 24 36 59;
+  --fabric-text-rgb: 32 33 36;
   --fabric-danger-rgb: 173 41 38;
   --fabric-success-rgb: 11 105 78;
   --fabric-on-danger: #ffffff;
-  --fabric-line: #c2cfe3;
-  --fabric-line-hi: #94a5bf;
-  --fabric-raised-press: #d8e1f2;
-  --fabric-neutral: #8391ac;
-  --fabric-muted: #c5d0e3;
-  --fabric-edge: inset 0 0 0 1px #dfe5f0;
-  --fabric-hairline: #e3e9f3;
-  --fabric-primary-hover: #2446b3;
+  --fabric-line: #8c8c8c;
+  --fabric-line-hi: #767676;
+  --fabric-raised-press: #dedede;
+  --fabric-neutral: #888888;
+  --fabric-muted: #d0d0d0;
+  --fabric-edge: inset 0 0 0 1px #e1e1df;
+  --fabric-hairline: #e6e6e4;
+  --fabric-primary-hover: #383838;
   --fabric-knob: #ffffff;
   --fabric-knob-shadow: none;
   --fabric-check-edge: inset 0 0 0 1px var(--fabric-line-hi);
   --fabric-check-round: #ffffff;
   --fabric-check-round-edge: var(--fabric-check-edge);
-  --fabric-check-hover: inset 0 0 0 1px #a3a3a3;
-  --fabric-check-round-hover: inset 0 0 0 1px #a3a3a3;
+  --fabric-check-hover: inset 0 0 0 1px #555555;
+  --fabric-check-round-hover: inset 0 0 0 1px #555555;
   --fabric-card: #ffffff;
   --fabric-scrim: rgb(255 255 255 / 0.75);
-  --fabric-selected: #e8efff;
-  --fabric-on-selected: #244ab6;
+  --fabric-selected: #eaeae9;
+  --fabric-on-selected: #161616;
   --fabric-slide-edge: 0 0 0 0 transparent;
   --fabric-zone-focus: inset 0 0 0 1px #a3a3a3;
-  --fabric-tint: rgb(43 83 201 / 0.06);
+  --fabric-tint: rgb(0 0 0 / 0.06);
   --fabric-cloth: 200 200 200;
   --fabric-shimmer: rgb(0 0 0 / 0.09);
   --fabric-weave: 0.48;
@@ -629,13 +629,14 @@ body {
 }
 
 .st-nav__btn[aria-current="page"] {
-  color: var(--fabric-on-selected);
-  background: var(--fabric-selected);
+  color: var(--fabric-on-primary);
+  background: var(--fabric-primary);
   font-weight: 600;
 }
 
 .st-nav__btn:focus-visible {
-  box-shadow: var(--fabric-ring);
+  outline: var(--fabric-focus);
+  outline-offset: 2px;
 }
 
 .st-nav__icon.icon {
@@ -687,7 +688,7 @@ body {
 
 .st-lang__btn[aria-pressed="true"] {
   background: var(--fabric-surface);
-  box-shadow: 0 1px 3px rgb(12 28 60 / 0.14);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.14);
   color: var(--fabric-on-selected);
 }
 
@@ -1197,7 +1198,7 @@ body {
 .st-auth-card {
   width: min(420px, 100%);
   background: var(--fabric-surface);
-  box-shadow: var(--fabric-edge), 0 16px 48px rgb(16 34 73 / 0.09);
+  box-shadow: var(--fabric-edge), 0 16px 48px rgb(0 0 0 / 0.09);
   border-radius: var(--fabric-radius);
   padding: 24px;
   display: flex;
@@ -1438,7 +1439,7 @@ dialog.st-modal::backdrop {
 }
 
 [data-theme="light"] dialog.st-modal::backdrop {
-  background: rgb(17 30 62 / 0.36);
+  background: rgb(0 0 0 / 0.36);
 }
 
 dialog.st-modal[open] {

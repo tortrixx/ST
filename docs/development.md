@@ -89,12 +89,12 @@ npx wrangler d1 execute substracker-db --local --command "SELECT status, local_h
 | `npm test` | Vitest 全量运行：`tests/domain`（日期/农历/计费/提醒/货币）、`tests/worker`（Hono 路由 + 内存 D1 + 调度）、`tests/acceptance`（端到端业务与安全回归） |
 | `npm run audit:prod` | 生产依赖漏洞审计（`npm audit --omit=dev --audit-level=high`；CI 门禁，当前 0 漏洞；dev 工具链公告单独跟踪） |
 | `npm run build` | Vite 构建 SPA 到 `dist/`（部署时一并上传为静态资源） |
-| `npm run e2e` | Playwright 浏览器 E2E：自动构建、重置 `.wrangler/e2e-<port>`、在 `127.0.0.1:8788` 启动隔离 Worker 并跑 `e2e/app.spec.ts`（10 个用例，A–J 全流程） |
+| `npm run e2e` | Playwright 浏览器 E2E：自动构建、重置 `.wrangler/e2e-<port>`、在 `127.0.0.1:8788` 启动隔离 Worker 并跑 `e2e/app.spec.ts`（A–J 全流程及专项回归） |
 | `npm run e2e:server` | 只启动 E2E 隔离 Worker（构建、重置 `.wrangler/e2e-<port>`、监听 8788），不跑测试；一般由 `npm run e2e` 自动调用 |
 | `npm run e2e:headed` / `npm run e2e:report` | 有头调试 / 打开最近的 HTML 报告（`playwright-report/`） |
 | `npm run e2e:install` | 安装 Playwright Chromium 与系统依赖（等价于 CI 的 `npx playwright install --with-deps chromium`；本地默认用 Chrome 可跳过） |
 
-- 当前基线：Vitest 15 个文件 / 144 个用例（以 `npm test` 输出为准；含浏览器偏好默认值与 i18n 存储回归、Resend 邮件模板/请求头/邮箱校验回归）；Playwright 10 个用例（A–J，正常约 45–55 秒），覆盖安全响应头、离线重试、`Ctrl+Enter`、开关可访问名称、恶意 ID 转义、中文渠道错误、浏览器 `prefers-color-scheme` 实时切换、移动端触摸目标与渠道密钥自动填充 opt-out 等回归；J 覆盖手风琴逐帧滚动宽度/无 cloth、DatePicker 幽灵高度、设置确认 Dialog 的焦点与 Escape、390px 日志 Tabs 内部滚动。`npm test` 不依赖真实 D1 或外网：`tests/worker/mock-d1.ts` 提供内存 D1 实现，渠道/汇率相关测试 mock `fetch`，SSRF 测试通过 `tests/worker/dns-fixture.ts` 注入 DoH 解析结果。
+- 当前基线：Vitest 16 个文件 / 156 个用例（以 `npm test` 输出为准；含浏览器偏好默认值与 i18n 存储回归、Resend 邮件模板/请求头/邮箱校验回归）；Playwright 13 个用例（A–J 及明暗到期状态、弹窗请求中断与重试、现金流换算专项回归），覆盖安全响应头、离线重试、`Ctrl+Enter`、开关可访问名称、恶意 ID 转义、中文渠道错误、浏览器 `prefers-color-scheme` 实时切换、移动端触摸目标与渠道密钥自动填充 opt-out 等回归；J 覆盖手风琴逐帧滚动宽度/无 cloth、DatePicker 幽灵高度、设置确认 Dialog 的焦点与 Escape、390px 日志 Tabs 内部滚动。`npm test` 不依赖真实 D1 或外网：`tests/worker/mock-d1.ts` 提供内存 D1 实现，渠道/汇率相关测试 mock `fetch`，SSRF 测试通过 `tests/worker/dns-fixture.ts` 注入 DoH 解析结果。
 - E2E 只占用 **8788** 端口和 `.wrangler/e2e-<port>`，不会碰 5173/8787 的本地数据；本地默认使用已安装的 Chrome（可用 `PW_CHANNEL=chrome|chromium|msedge` 覆盖），CI 用 `npx playwright install --with-deps chromium` 安装 Chromium（本地可用 `npm run e2e:install`）。`E2E_SKIP_BUILD=1` 可复用已有 `dist/`；`E2E_PORT` / `E2E_BASE_URL` 可改端口/地址。
 - 同一时间只跑一个 `npm run e2e`：启动脚本会先探测端口，占用时明确报错退出；持久化目录按端口隔离（默认 `.wrangler/e2e-8788`），`E2E_PORT` 改端口也会自动换库。失败视频为 `retain-on-failure`：本地只用 Chrome 时先执行一次 `npx playwright install ffmpeg`（CI 的 Chromium 安装已包含 ffmpeg）。
 - 测试产物：`playwright-report/`、`test-results/`（失败时的 trace/video/screenshot），不要提交。

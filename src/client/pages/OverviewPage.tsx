@@ -45,7 +45,7 @@ export function OverviewPage({
   const t = useT();
   const tableRef = React.useRef<DataTableHandle>(null);
   const [statusFilter, setStatusFilter] = React.useState<'all' | SubscriptionStatus>('all');
-  const [categoryFilter, setCategoryFilter] = React.useState<string>('all');
+  const [categoryFilter, setCategoryFilter] = React.useState<string>('');
   const [searchQuery, setSearchQuery] = React.useState('');
   const [renewingId, setRenewingId] = React.useState<string | null>(null);
 
@@ -59,7 +59,7 @@ export function OverviewPage({
       ),
     );
     return [
-      { value: 'all', label: t('overview.filter.allCategories') },
+      { value: '', label: t('overview.filter.allCategories') },
       ...cats.map((c) => ({ value: c, label: formatCategoryLabel(c) })),
     ];
   }, [subscriptions, t]);
@@ -68,7 +68,7 @@ export function OverviewPage({
   const filteredRows = React.useMemo(() => {
     const rows = subscriptions.filter((sub) => {
       if (statusFilter !== 'all' && sub.status !== statusFilter) return false;
-      if (categoryFilter !== 'all' && sub.category.trim() !== categoryFilter) return false;
+      if (categoryFilter !== '' && sub.category.trim() !== categoryFilter) return false;
       return true;
     });
 
@@ -87,10 +87,10 @@ export function OverviewPage({
   // Never leave the category filter pointing at a category that no longer exists.
   React.useEffect(() => {
     if (
-      categoryFilter !== 'all' &&
+      categoryFilter !== '' &&
       !subscriptions.some((s) => s.category.trim() === categoryFilter)
     ) {
-      setCategoryFilter('all');
+      setCategoryFilter('');
     }
   }, [subscriptions, categoryFilter]);
 
@@ -202,7 +202,7 @@ export function OverviewPage({
           if (action === 'clear-filters') {
             e.stopPropagation();
             setStatusFilter('all');
-            setCategoryFilter('all');
+            setCategoryFilter('');
             setSearchQuery('');
             return;
           }
@@ -371,7 +371,7 @@ export function OverviewPage({
             );
           }}
           empty={(q) => {
-            const hasFilters = statusFilter !== 'all' || categoryFilter !== 'all';
+            const hasFilters = statusFilter !== 'all' || categoryFilter !== '';
             if (!q && !hasFilters) {
               return {
                 title: t('overview.empty.title'),

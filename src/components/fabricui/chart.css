@@ -31,7 +31,7 @@
 /* legend: a short colour key per series; the names stay in text colours */
 .ch-legend:where(.fui-chart, .fui-chart *) { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 12px 0 0; padding: 0; list-style: none; font-size: 12px; color: var(--fabric-text-mid); }
 .ch-legend li:where(.fui-chart, .fui-chart *) { display: flex; align-items: center; gap: 6px; }
-.ch-legend i:where(.fui-chart, .fui-chart *) { flex: none; width: 4px; height: 12px; border-radius: 2px; }
+.ch-legend i:where(.fui-chart, .fui-chart *) { flex: none; width: 20px; border-top-width: 2px; }
 
 /* range: a small segmented control, the pill slides (plain motion) */
 .ch-range:where(.fui-chart, .fui-chart *) { position: relative; display: inline-flex; padding: 3px; background: var(--fabric-surface); border-radius: calc(34px * var(--fabric-roundness)); box-shadow: var(--fabric-edge); }   /* the Segmented control, compact */

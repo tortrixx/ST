@@ -504,6 +504,21 @@ test.describe('authenticated app', () => {
       await page.reload();
       await waitForData(page);
       const rows = sectionOf(page).locator('tbody tr[data-id]');
+      const dark = {
+        overdue: 'rgb(255, 151, 145)', today: 'rgb(255, 208, 120)', upcoming: 'rgb(131, 223, 188)',
+        later: 'rgb(193, 197, 204)', inactive: 'rgb(193, 197, 204)',
+      };
+      for (const [name, , state] of cases) {
+        const row = rows.filter({ hasText: name });
+        await expect(row.locator('[data-expiry]')).toHaveCSS('color', dark[state]);
+        await row.getByRole('button', { name: 'Edit', exact: true }).click();
+        const bar = page.locator('.st-sub-quickbar');
+        await expect(bar).toBeVisible();
+        if (state === 'inactive') await expect(bar.locator('[data-expiry]')).toHaveCount(0);
+        else await expect(bar.locator('[data-expiry]')).toHaveCSS('color', dark[state]);
+        await page.keyboard.press('Escape');
+        await expect(page.getByTestId('subscription-dialog')).toBeHidden();
+      }
       await expect(rows.locator('[data-expiry="overdue"]')).toHaveCSS('color', 'rgb(255, 151, 145)');
       await page.emulateMedia({ colorScheme: 'light' });
       for (const [name, , state, color] of cases) {
@@ -515,6 +530,71 @@ test.describe('authenticated app', () => {
     } finally {
       await deleteSubscriptionsByName(page, names);
     }
+  });
+
+  test('failed and interrupted detail requests cannot leak a stale draft into the next dialog', async ({ page }) => {
+    await ensureBaseSubscriptions(page);
+    await page.reload();
+    await waitForData(page);
+    const dialog = page.getByTestId('subscription-dialog');
+    const edit = (name: string) => sectionOf(page).locator('tbody tr').filter({ hasText: name })
+      .getByRole('button', { name: 'Edit', exact: true }).click();
+    const name = dialog.locator('input[placeholder^="e.g. Cloudflare Pro"]');
+    await edit('Cloudflare Pro');
+    await expect(name).toHaveValue('Cloudflare Pro');
+    await page.keyboard.press('Escape');
+    const detail = '**/api/subscriptions/*';
+    await page.route(detail, route => route.fulfill({ status: 503, json: { error: 'Details unavailable' } }), { times: 1 });
+    await edit('Streaming Plus');
+    await expect(dialog.getByRole('alert')).toBeVisible();
+    await expect(name).toHaveCount(0);
+    await expect(dialog.locator('button[type="submit"]')).toBeDisabled();
+    await dialog.getByRole('button', { name: 'Retry' }).click();
+    await expect(name).toHaveValue('Streaming Plus');
+    await name.fill('Streaming draft');
+    await dialog.getByRole('button', { name: 'Renew 1 cycle', exact: true }).click();
+    await expect(dialog.locator('.st-list__row')).toHaveCount(1);
+    await expect(name).toHaveValue('Streaming draft');
+    await expect(dialog.locator('button[type="submit"]')).toBeEnabled();
+    await page.keyboard.press('Escape');
+
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    await page.route(detail, async route => { await pending; await route.abort(); }, { times: 1 });
+    const requested = page.waitForRequest(detail);
+    await edit('Cloudflare Pro');
+    await requested;
+    await page.keyboard.press('Escape');
+    await page.getByTestId('new-subscription-btn').click();
+    release();
+    await expect(name).toHaveValue('');
+    await expect(dialog.locator('button[type="submit"]')).toBeEnabled();
+  });
+
+  test('cashflow uses the workspace month, omits unconvertible amounts and distinguishes lines', async ({ page }) => {
+    await page.route('**/api/dashboard', async route => {
+      const response = await route.fetch();
+      const data = await response.json();
+      await route.fulfill({ response, json: {
+        ...data, today: '2026-03-31', actualSpentThisYear: 1200, defaultCurrency: 'CNY',
+      } });
+    });
+    await page.route('**/api/subscriptions', async route => {
+      const response = await route.fetch();
+      const data = await response.json();
+      const row = { ...data.items[0], status: 'active', daysRemaining: 0, nextBillingDate: '2026-03-31' };
+      await route.fulfill({ response, json: { total: 2, items: [
+        { ...row, id: 'local', currency: 'CNY', amount: 20 },
+        { ...row, id: 'legacy', currency: 'ZZZ', amount: 1000 },
+      ] } });
+    });
+    await page.reload();
+    await waitForData(page);
+    await page.locator('.st-nav [data-view="analytics"]').click();
+    await expect(page.locator('.ch-figure--hero')).toContainText('¥20.00');
+    await expect(page.locator('.st-charts-grid')).toContainText('without a usable exchange rate');
+    await expect(page.locator('.ch-table').last()).toContainText('¥400.00');
+    await expect(page.locator('.ch-line').last()).toHaveAttribute('stroke-dasharray', '5 4');
   });
 
   test('C. table search/filters/sort, edit, quick renew, payment history, close & delete', async ({
@@ -783,13 +863,13 @@ test.describe('authenticated app', () => {
     const currentView = nav.locator('[aria-current="page"]');
     const create = page.getByTestId('new-subscription-btn');
     await expect(html).toHaveAttribute('data-theme', 'dark');
-    await expect(currentView).toHaveCSS('color', 'rgb(191, 212, 255)');
-    await expect(create).toHaveCSS('color', 'rgb(16, 33, 72)');
+    await expect(currentView).toHaveCSS('color', 'rgb(23, 23, 23)');
+    await expect(create).toHaveCSS('color', 'rgb(23, 23, 23)');
     await expect(page.getByTestId('theme-toggle')).toHaveCount(0);
     await page.evaluate(() => localStorage.setItem('substracker_theme', 'light'));
     await page.emulateMedia({ colorScheme: 'light' });
     await expect(html).toHaveAttribute('data-theme', 'light');
-    await expect(currentView).toHaveCSS('color', 'rgb(36, 74, 182)');
+    await expect(currentView).toHaveCSS('color', 'rgb(255, 255, 255)');
     await expect(create).toHaveCSS('color', 'rgb(255, 255, 255)');
     await expect(sectionOf(page).locator('.segmented__option:has(:checked)')).toHaveCSS('mix-blend-mode', 'normal');
     await page.reload();
@@ -963,6 +1043,24 @@ test.describe('authenticated app', () => {
     expect(JSON.stringify(webhookBackup)).not.toContain('example.com');
     expect(Object.keys(backup.settings).sort()).toEqual(['defaultCurrency', 'digestHour', 'timezone']);
     await expect(page.locator('.toast__title').filter({ hasText: 'Backup exported' })).toBeVisible();
+
+    // Empty replacements require a fresh, file-specific acknowledgement.
+    const pick = page.locator('input[type="file"]');
+    const empty = { name: 'empty.json', mimeType: 'application/json', buffer: Buffer.from(
+      JSON.stringify({ ...backup, subscriptions: [], payments: [] }),
+    ) };
+    await page.locator('.segmented__option').filter({ hasText: 'Replace all' }).click();
+    await pick.setInputFiles(empty);
+    const replaces = page.getByRole('button', { name: 'Replace & restore' });
+    const acknowledge = page.getByRole('checkbox', { name: /delete all subscriptions/ });
+    await expect(acknowledge).not.toBeChecked();
+    await expect(replaces).toBeDisabled();
+    await page.getByText(/This backup has no subscriptions/).click();
+    await expect(replaces).toBeEnabled();
+    await pick.setInputFiles({ ...empty, name: 'another.json' });
+    await expect(acknowledge).not.toBeChecked();
+    await expect(replaces).toBeDisabled();
+    await page.locator('.segmented__option').filter({ hasText: /^Merge$/ }).click();
 
     // --- Invalid restore JSON -> error toast, no crash ---
     await page.locator('input[type="file"]').setInputFiles({

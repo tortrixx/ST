@@ -64,6 +64,12 @@ export function SettingsPage({ onSettingsChanged }: SettingsPageProps) {
   const [restoreMode, setRestoreMode] = React.useState<'merge' | 'replace'>('merge');
   const [restoreFileName, setRestoreFileName] = React.useState<string | null>(null);
   const [restorePayload, setRestorePayload] = React.useState<unknown>(null);
+  const [allowEmpty, setAllowEmpty] = React.useState(false);
+  const fileVersion = React.useRef(0);
+  const restoreCount = restorePayload && typeof restorePayload === 'object' &&
+    'subscriptions' in restorePayload && Array.isArray(restorePayload.subscriptions)
+    ? restorePayload.subscriptions.length : null;
+  const emptyReplace = restoreMode === 'replace' && restoreCount === 0;
   const [restoring, setRestoring] = React.useState(false);
   const [confirmReplaceOpen, setConfirmReplaceOpen] = React.useState(false);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
@@ -257,9 +263,19 @@ export function SettingsPage({ onSettingsChanged }: SettingsPageProps) {
 
   async function handleFileSelected(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
-    if (!file) return;
+    if (!file || restoring) return;
+    const version = ++fileVersion.current;
+    e.target.value = '';
+    setAllowEmpty(false);
+    setRestoreFileName(null);
+    setRestorePayload(null);
+    if (file.size > 10 * 1024 * 1024) {
+      toast.error(t('settings.toast.backupTooLarge'));
+      return;
+    }
     try {
       const text = await file.text();
+      if (version !== fileVersion.current) return;
       const parsed = JSON.parse(text) as unknown;
       setRestorePayload(parsed);
       setRestoreFileName(file.name);
@@ -267,20 +283,19 @@ export function SettingsPage({ onSettingsChanged }: SettingsPageProps) {
         description: t('settings.toast.fileLoadedDesc'),
       });
     } catch {
-      setRestorePayload(null);
-      setRestoreFileName(null);
+      if (version !== fileVersion.current) return;
       toast.error(t('settings.toast.invalidJson'));
     }
   }
 
   async function executeRestore() {
-    if (!restorePayload) return;
+    if (!restorePayload || restoring || (emptyReplace && !allowEmpty)) return;
     setRestoring(true);
     try {
       const res = await api.restoreBackup({
         backup: restorePayload,
         mode: restoreMode,
-        allowEmpty: true,
+        allowEmpty: emptyReplace && allowEmpty,
       });
       toast.success(t('settings.toast.restored'), {
         description: t('settings.toast.restoredDesc', {
@@ -611,7 +626,7 @@ export function SettingsPage({ onSettingsChanged }: SettingsPageProps) {
                   <div style={{ fontSize: 13, fontWeight: 600 }}>
                     {t('settings.backup.restoreTitle')}
                   </div>
-                  <div style={{ fontSize: 12, color: 'var(--fabric-text-dim)' }}>
+                  <div style={{ fontSize: 12, color: 'var(--fabric-text-dim)', overflowWrap: 'anywhere' }}>
                     {restoreFileName
                       ? t('settings.backup.selectedFile', { file: restoreFileName })
                       : t('settings.backup.restoreHint')}
@@ -624,10 +639,19 @@ export function SettingsPage({ onSettingsChanged }: SettingsPageProps) {
                     { value: 'replace', label: t('settings.backup.modeReplace') },
                   ]}
                   value={restoreMode}
-                  onValueChange={(v) => setRestoreMode(v as 'merge' | 'replace')}
+                  onValueChange={(v) => {
+                    setAllowEmpty(false);
+                    setRestoreMode(v as 'merge' | 'replace');
+                  }}
                 />
               </div>
 
+              {emptyReplace && (
+                <label className="st-form-error">
+                  <Checkbox checked={allowEmpty} onCheckedChange={setAllowEmpty} disabled={restoring} />{' '}
+                  {t('settings.backup.allowEmpty')}
+                </label>
+              )}
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
                 <div className="st-row-actions">
                   <input
@@ -641,15 +665,11 @@ export function SettingsPage({ onSettingsChanged }: SettingsPageProps) {
                   <Button
                     variant="soft"
                     size="sm"
+                    disabled={restoring}
                     onClick={() => fileInputRef.current?.click()}
                   >
                     {t('settings.backup.chooseFile')}
                   </Button>
-                  {restoreFileName && (
-                    <span style={{ fontSize: 12.5, color: 'var(--fabric-text-mid)' }} className="mono">
-                      {restoreFileName}
-                    </span>
-                  )}
                 </div>
 
                 {restoreMode === 'replace' ? (
@@ -660,7 +680,7 @@ export function SettingsPage({ onSettingsChanged }: SettingsPageProps) {
                       <Button
                         variant="danger"
                         size="sm"
-                        disabled={!restorePayload || restoring}
+                        disabled={!restorePayload || restoring || (emptyReplace && !allowEmpty)}
                       >
                         {restoring
                           ? t('settings.backup.restoring')
@@ -673,6 +693,7 @@ export function SettingsPage({ onSettingsChanged }: SettingsPageProps) {
                         {t('settings.backup.confirmDescBefore')}
                         <b>{restoreFileName}</b>
                         {t('settings.backup.confirmDescAfter')}
+                        {restoreCount !== null && t('settings.backup.count', { count: restoreCount })}
                       </>
                     }
                     onClose={(reason) => {

@@ -332,8 +332,7 @@ export function renderEmailHtml(message: NotificationMessage): string {
   const isGeneric = subscriptions === null;
 
   const single = subscriptions?.length === 1 ? subscriptions[0] : null;
-  const scheduled = single && ['[Overdue]', '[Due Today]', '[Upcoming]']
-    .some((prefix) => message.title === `${prefix} ${single.name}`);
+  const scheduled = single && textOrEmpty(metadata?.ruleKey);
   const heading = isSample ? '订阅提醒预览' : scheduled ? '订阅到期提醒' : message.title;
   const intro = isGeneric
     ? ''
@@ -397,7 +396,7 @@ export function renderEmailHtml(message: NotificationMessage): string {
 <table role="presentation" class="container" align="center" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:640px;margin:0 auto;background-color:#ffffff;font-family:${FONT};">
 <tr>
 <td class="content-pad" style="text-align:left;padding:36px 32px 28px 32px;vertical-align:top;">
-  <p class="email-eyebrow" style="color:#3157C9;display:block;font-size:13px;font-weight:600;letter-spacing:0.3px;line-height:1.4;margin:0;padding:0;">SubsTracker · 订阅管理</p>
+  <p class="email-eyebrow" style="color:${INK};display:block;font-size:13px;font-weight:600;letter-spacing:0.3px;line-height:1.4;margin:0;padding:0;">SubsTracker · 订阅管理</p>
   ${spacer(14)}
   <p class="title" style="color:${INK};display:block;font-size:24px;font-weight:700;line-height:1.25;margin:0;padding:0;word-break:break-word;overflow-wrap:anywhere;">${escapeHtml(heading)}</p>
   ${spacer(20)}
@@ -425,7 +424,7 @@ export function renderEmailText(message: NotificationMessage): string {
   if (!subscriptions) return message.body;
 
   const lines: string[] = [];
-  lines.push(message.title);
+  lines.push(subscriptions.length === 1 && textOrEmpty(message.metadata?.ruleKey) ? '订阅到期提醒' : message.title);
   lines.push(reminderIntro(subscriptions, message.metadata?.sample === true));
   lines.push('');
 

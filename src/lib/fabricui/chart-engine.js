@@ -154,7 +154,7 @@ export const ChartKit = {
 export class LineChart {
   /**
    * @param {HTMLElement} el
-   * @param {{ labels: any[], series: { name: string, values: number[], color: string, gradient?: string[], area?: boolean, width?: number }[],
+   * @param {{ labels: any[], series: { name: string, values: number[], color: string, gradient?: string[], area?: boolean, width?: number, dashed?: boolean }[],
    *   format?: (v: number) => string, axis?: (v: number) => string, ticks?: "days" | "months" | "all",
    *   readout?: "callouts" | "tooltip", glow?: boolean, title?: string }} opts
    */
@@ -316,7 +316,7 @@ export class LineChart {
         ChartKit.el("stop", { offset: "1", "stop-color": s.gradient[1] }, lg);
         stroke = `url(#${id})`;
       }
-      return ChartKit.el("path", { class: "ch-line", stroke, "stroke-width": s.width || 2 }, this.gLines);
+      return ChartKit.el("path", { class: "ch-line", stroke, "stroke-width": s.width || 2, "stroke-dasharray": s.dashed ? "5 4" : "none" }, this.gLines);
     });
     this.dots = this.series.map(s => ChartKit.el("circle", { class: "ch-dot", r: 5, fill: s.gradient ? s.gradient[1] : s.color }, this.gDots));
     if (this.callouts) {

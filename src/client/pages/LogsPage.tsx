@@ -1,4 +1,3 @@
-import { Inbox, Timer } from 'lucide-react';
 import * as React from 'react';
 import {
   api,
@@ -114,7 +113,9 @@ export function LogsPage({ subscriptions }: LogsPageProps) {
         </div>
       ) : deliveries.length === 0 ? (
         <p className="st-log-empty">
-          <Inbox aria-hidden="true" size={26} strokeWidth={1.6} />
+          <svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round">
+            <path d="M3 13 7 5h10l4 8v6H3zM3 13h6l1 2h4l1-2h6" />
+          </svg>
           {t('logs.deliveries.empty')}
         </p>
       ) : (
@@ -185,7 +186,9 @@ export function LogsPage({ subscriptions }: LogsPageProps) {
         </div>
       ) : runs.length === 0 ? (
         <p className="st-log-empty">
-          <Timer aria-hidden="true" size={26} strokeWidth={1.6} />
+          <svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round">
+            <circle cx="12" cy="13" r="8" /><path d="M9 2h6M12 5V2m0 11V8" />
+          </svg>
           {t('logs.runs.empty')}
         </p>
       ) : (
