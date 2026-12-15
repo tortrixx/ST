@@ -12,7 +12,7 @@
 .gc--round .gc__box:where(.fui-checkbox, .fui-checkbox *) { border-radius: 50%; background: var(--fabric-check-round); box-shadow: var(--fabric-check-round-edge); }
 /* a touch larger than the circle, so the fill covers the ring to its very edge */
 .gc--round .gc__ink:where(.fui-checkbox, .fui-checkbox *) { width: 20px; height: 20px; margin: -10px 0 0 -10px; }
-.gc--round .gc__input:checked ~ .gc__box:where(.fui-checkbox, .fui-checkbox *) { box-shadow: inset 0 0 0 1.5px var(--fabric-text); }
+.gc--round .gc__input:checked ~ .gc__box:where(.fui-checkbox, .fui-checkbox *) { box-shadow: inset 0 0 0 1.5px var(--fabric-primary); }
 .gc--round .gc__tick:where(.fui-checkbox, .fui-checkbox *) { left: 3px; top: 3px; width: 12px; height: 12px; stroke-width: 2.8; }
 
 /* ---------- Checkbox ---------- */
@@ -42,7 +42,7 @@
   height: 32px;
   margin: -16px 0 0 -16px;
   border-radius: 50%;
-  background: var(--fabric-text);
+  background: var(--fabric-primary);
   transform: scale(0);
   /* unchecking: draws back to the centre, quickly */
   transition: transform 220ms var(--fabric-ease-in);
@@ -60,7 +60,7 @@
   width: 16px;
   height: 16px;
   fill: none;
-  stroke: var(--fabric-page);
+  stroke: var(--fabric-on-primary);
   stroke-width: 2.4;
   stroke-linecap: round;
   stroke-linejoin: round;
@@ -83,7 +83,7 @@
   height: 2px;
   margin: -1px 0 0 -5px;
   border-radius: 1px;
-  background: var(--fabric-page);
+  background: var(--fabric-on-primary);
   transform: scaleX(0);
   pointer-events: none;
   transition: transform 110ms ease-in;

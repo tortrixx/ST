@@ -484,6 +484,39 @@ test.describe('authenticated app', () => {
     await waitForData(page);
   });
 
+  test('expiry badges follow the seven-day window and system theme', async ({ page }, testInfo) => {
+    const today = await apiDashboardToday(page);
+    const cases = [
+      ['Streaming Plus', -1, 'overdue', 'rgb(179, 38, 30)'],
+      ['Cloudflare Pro', 0, 'today', 'rgb(138, 97, 0)'],
+      ['Linear Team', 7, 'upcoming', 'rgb(16, 118, 85)'],
+      ['iCloud', 8, 'later', 'rgb(85, 93, 103)'],
+      ['Paused Tool', -1, 'inactive', 'rgb(85, 93, 103)'],
+    ] as const;
+    const names = cases.map(([name]) => name);
+    await deleteSubscriptionsByName(page, names);
+    try {
+      for (const [name, offset, state] of cases) {
+        const base = state === 'inactive' ? BASE_SUBS.paused :
+          state === 'overdue' ? BASE_SUBS.streaming : BASE_SUBS.cloudflare;
+        await createSubscriptionApi(page, { ...base, name, nextBillingDate: addDaysYmd(today, offset) });
+      }
+      await page.reload();
+      await waitForData(page);
+      const rows = sectionOf(page).locator('tbody tr[data-id]');
+      await expect(rows.locator('[data-expiry="overdue"]')).toHaveCSS('color', 'rgb(255, 151, 145)');
+      await page.emulateMedia({ colorScheme: 'light' });
+      for (const [name, , state, color] of cases) {
+        const badge = rows.filter({ hasText: name }).locator(`[data-expiry="${state}"]`);
+        await expect(badge).toBeVisible();
+        await expect(badge).toHaveCSS('color', color);
+      }
+      await page.screenshot({ path: testInfo.outputPath('expiry.png'), fullPage: true });
+    } finally {
+      await deleteSubscriptionsByName(page, names);
+    }
+  });
+
   test('C. table search/filters/sort, edit, quick renew, payment history, close & delete', async ({
     page,
   }) => {
@@ -747,11 +780,18 @@ test.describe('authenticated app', () => {
 
     // 7) Theme follows the browser colour scheme live; there is no manual override to drift from it.
     const html = page.locator('html');
+    const currentView = nav.locator('[aria-current="page"]');
+    const create = page.getByTestId('new-subscription-btn');
     await expect(html).toHaveAttribute('data-theme', 'dark');
+    await expect(currentView).toHaveCSS('color', 'rgb(191, 212, 255)');
+    await expect(create).toHaveCSS('color', 'rgb(16, 33, 72)');
     await expect(page.getByTestId('theme-toggle')).toHaveCount(0);
     await page.evaluate(() => localStorage.setItem('substracker_theme', 'light'));
     await page.emulateMedia({ colorScheme: 'light' });
     await expect(html).toHaveAttribute('data-theme', 'light');
+    await expect(currentView).toHaveCSS('color', 'rgb(36, 74, 182)');
+    await expect(create).toHaveCSS('color', 'rgb(255, 255, 255)');
+    await expect(sectionOf(page).locator('.segmented__option:has(:checked)')).toHaveCSS('mix-blend-mode', 'normal');
     await page.reload();
     await expect(page.getByTestId('new-subscription-btn')).toBeVisible();
     await expect(html).toHaveAttribute('data-theme', 'light');

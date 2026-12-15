@@ -24,7 +24,7 @@
   top: 4px;
   bottom: 4px;
   border-radius: 11px;
-  background: var(--fabric-text);
+  background: var(--fabric-selected);
   pointer-events: none;
 }
 .segmented__option:where(.fui-tabs, .fui-tabs *) {
@@ -43,7 +43,7 @@
   transition: color 200ms ease-out;
 }
 .segmented__option input:where(.fui-tabs, .fui-tabs *) { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
-.segmented__option:has(:checked):where(.fui-tabs, .fui-tabs *) { color: var(--fabric-page); font-weight: 500; }
+.segmented__option:has(:checked):where(.fui-tabs, .fui-tabs *) { color: var(--fabric-on-selected); font-weight: 600; }
 .segmented__option:has(:focus-visible):where(.fui-tabs, .fui-tabs *) { outline: var(--fabric-focus); outline-offset: 2px; }
 .seg-note:where(.fui-tabs, .fui-tabs *) { min-height: 18px; font-size: 13px; line-height: 18px; color: var(--fabric-text-dim); transition: opacity 160ms ease-out, transform 160ms ease-out; }
 .seg-note[data-out]:where(.fui-tabs, .fui-tabs *) { opacity: 0; transform: translateY(2px); }
@@ -119,16 +119,4 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .tab:where(.fui-tabs, .fui-tabs *), .segmented__option:where(.fui-tabs, .fui-tabs *), .seg-note:where(.fui-tabs, .fui-tabs *), .track:where(.fui-tabs, .fui-tabs *), .dot:where(.fui-tabs, .fui-tabs *)::before { transition-duration: 0ms !important; }
-}
-/* light: the tab labels invert against what's under them (dark on the bar, light on the black
-   highlight), so none vanishes while the highlight slides under it */
-[data-theme="light"] .tab:where(.fui-tabs, .fui-tabs *) { color: #fff; mix-blend-mode: difference; opacity: 0.55; transition: opacity 200ms ease-out; }
-[data-theme="light"] .tab[aria-selected="true"]:where(.fui-tabs, .fui-tabs *) { color: #fff; opacity: 1; }
-@media (hover: hover) and (pointer: fine) {
-  [data-theme="light"] .tab:not([aria-selected="true"]):hover:where(.fui-tabs, .fui-tabs *) { color: #fff; opacity: 0.85; }
-}
-[data-theme="light"] .segmented__option:where(.fui-tabs, .fui-tabs *) { color: #fff; mix-blend-mode: difference; opacity: 0.55; transition: opacity 200ms ease-out; }
-[data-theme="light"] .segmented__option:has(:checked):where(.fui-tabs, .fui-tabs *) { color: #fff; opacity: 1; }
-@media (hover: hover) and (pointer: fine) {
-  [data-theme="light"] .segmented__option:not(:has(:checked)):hover:where(.fui-tabs, .fui-tabs *) { color: #fff; opacity: 0.85; }
 }

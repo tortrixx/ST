@@ -126,8 +126,8 @@ export function AnalyticsPage({ dashboard, subscriptions, theme }: AnalyticsPage
   const viewportWidth = useViewportWidth();
   const [horizon, setHorizon] = React.useState<number>(30);
 
-  const primaryHex = theme === 'dark' ? '#e0e0e0' : '#1e1e1e';
-  const secondaryHex = theme === 'dark' ? '#8c8c8c' : '#737373';
+  const primaryHex = theme === 'dark' ? '#9bbaff' : '#3157c9';
+  const secondaryHex = theme === 'dark' ? '#51d6c1' : '#087f78';
   const defaultCur = dashboard?.defaultCurrency ?? 'CNY';
 
   const safeConvert = React.useCallback(
@@ -242,10 +242,6 @@ export function AnalyticsPage({ dashboard, subscriptions, theme }: AnalyticsPage
     <>
       <div className="st-page-head">
         <div className="st-page-head__main">
-          <div className="st-page-head__eyebrow">
-            <span className="st-page-head__dot" aria-hidden="true" />
-            {t('nav.analytics')}
-          </div>
           <h1 className="st-page-head__title">{t('analytics.title')}</h1>
           <p className="st-page-head__sub">
             {t('analytics.subtitle', { currency: defaultCur })}

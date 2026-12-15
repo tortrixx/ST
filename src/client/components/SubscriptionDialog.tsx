@@ -1,3 +1,4 @@
+import { expiryState } from '@/domain/expiry';
 import * as React from 'react';
 import { api, type SubscriptionDto } from '@/client/api/client';
 import { Modal } from '@/client/components/Modal';
@@ -549,22 +550,18 @@ export function SubscriptionDialog({
           {!isNew && loadedSub && (
             <div className="st-sub-quickbar">
               <div className="st-sub-quickbar__status">
-                <Badge
-                  size="sm"
-                  variant={loadedSub.status === 'active' ? 'success' : 'default'}
-                  dot
-                >
+                <Badge size="sm">
                   {loadedSub.status === 'active'
                     ? t('sub.status.active')
                     : loadedSub.status === 'paused'
                       ? t('sub.status.paused')
                       : t('sub.status.canceled')}
                 </Badge>
-                <span className="st-sub-quickbar__meta">
-                  {loadedSub.status === 'active'
-                    ? formatDaysRemaining(loadedSub.daysRemaining)
-                    : ''}
-                </span>
+                {loadedSub.status === 'active' && (
+                  <Badge dot data-expiry={expiryState(loadedSub.daysRemaining)}>
+                    {formatDaysRemaining(loadedSub.daysRemaining)}
+                  </Badge>
+                )}
               </div>
               <div className="st-row-actions" style={{ flexWrap: 'wrap' }}>
                 <Button

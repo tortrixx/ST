@@ -306,10 +306,6 @@ export function SettingsPage({ onSettingsChanged }: SettingsPageProps) {
     <>
       <div className="st-page-head">
         <div className="st-page-head__main">
-          <div className="st-page-head__eyebrow">
-            <span className="st-page-head__dot" aria-hidden="true" />
-            {t('nav.settings')}
-          </div>
           <h1 className="st-page-head__title">{t('settings.title')}</h1>
           <p className="st-page-head__sub">{t('settings.subtitle')}</p>
         </div>

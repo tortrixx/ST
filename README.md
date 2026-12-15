@@ -44,7 +44,7 @@
   </tr>
 </table>
 
-<p align="center"><sub>更多截图：<a href="docs/assets/mobile-zh.png">手机端</a> · <a href="docs/assets/overview-en.png">English</a> · <a href="docs/assets/email-preview.png">邮件模板</a></sub></p>
+<p align="center"><sub>更多截图：<a href="docs/assets/overview-dark.png">深色主题</a> · <a href="docs/assets/mobile-zh.png">手机端</a> · <a href="docs/assets/overview-en.png">English</a> · <a href="docs/assets/email-preview.png">邮件模板</a></sub></p>
 
 ## 核心特性
 

@@ -180,8 +180,8 @@
 .day[data-preview][data-range-end] .day__face:where(.fui-calendar, .fui-calendar *) { background: var(--fabric-raised-hi); color: var(--fabric-text); }
 
 .day[aria-selected="true"] .day__face:where(.fui-calendar, .fui-calendar *) {
-  background: var(--fabric-text);
-  color: var(--fabric-page);
+  background: var(--fabric-primary);
+  color: var(--fabric-on-primary);
   font-weight: 500;
   box-shadow: none;
 }

@@ -1,3 +1,4 @@
+import { Inbox, Timer } from 'lucide-react';
 import * as React from 'react';
 import {
   api,
@@ -112,7 +113,8 @@ export function LogsPage({ subscriptions }: LogsPageProps) {
           <Skeleton shape="block" height={36} />
         </div>
       ) : deliveries.length === 0 ? (
-        <p style={{ margin: '12px 0', fontSize: 13, color: 'var(--fabric-text-dim)' }}>
+        <p className="st-log-empty">
+          <Inbox aria-hidden="true" size={26} strokeWidth={1.6} />
           {t('logs.deliveries.empty')}
         </p>
       ) : (
@@ -182,7 +184,8 @@ export function LogsPage({ subscriptions }: LogsPageProps) {
           <Skeleton shape="block" height={36} />
         </div>
       ) : runs.length === 0 ? (
-        <p style={{ margin: '12px 0', fontSize: 13, color: 'var(--fabric-text-dim)' }}>
+        <p className="st-log-empty">
+          <Timer aria-hidden="true" size={26} strokeWidth={1.6} />
           {t('logs.runs.empty')}
         </p>
       ) : (
@@ -257,10 +260,6 @@ export function LogsPage({ subscriptions }: LogsPageProps) {
     <>
       <div className="st-page-head">
         <div className="st-page-head__main">
-          <div className="st-page-head__eyebrow">
-            <span className="st-page-head__dot" aria-hidden="true" />
-            {t('nav.logs')}
-          </div>
           <h1 className="st-page-head__title">{t('logs.title')}</h1>
           <p className="st-page-head__sub">{t('logs.subtitle')}</p>
         </div>

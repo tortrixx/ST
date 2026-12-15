@@ -43,8 +43,8 @@
     width 200ms var(--fabric-ease-out),
     background-color 200ms ease-out;
 }
-.switch[aria-checked="true"]:where(.fui-switch, .fui-switch *) { background: var(--fabric-text); }
-.switch[aria-checked="true"] .switch__knob:where(.fui-switch, .fui-switch *) { transform: translateX(var(--travel)); background: var(--fabric-page); }
+.switch[aria-checked="true"]:where(.fui-switch, .fui-switch *) { background: var(--fabric-primary); }
+.switch[aria-checked="true"] .switch__knob:where(.fui-switch, .fui-switch *) { transform: translateX(var(--travel)); background: var(--fabric-on-primary); }
 
 /* pressing: the knob stretches toward where it's about to go */
 .switch[data-pressed] .switch__knob:where(.fui-switch, .fui-switch *) { width: calc(var(--knob) + var(--stretch)); }

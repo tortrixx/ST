@@ -1,3 +1,4 @@
+import { expiryState } from '@/domain/expiry';
 import * as React from 'react';
 import { api, type DashboardDto, type SubscriptionDto } from '@/client/api/client';
 import {
@@ -151,16 +152,13 @@ export function OverviewPage({
         skeleton: 'badge',
         html: (r) => {
           if (r.status !== 'active') {
-            return `<span class="fui fui-badge badge">${escapeHtml(formatStatusLabel(r.status))}</span>`;
+            return `<span class="fui fui-badge badge" data-expiry="inactive">${escapeHtml(formatStatusLabel(r.status))}</span>`;
           }
-          const isOverdue = r.daysRemaining < 0;
-          const isSoon = r.daysRemaining >= 0 && r.daysRemaining <= 7;
-          const variantClass = isOverdue ? 'badge--danger' : isSoon ? 'badge--solid' : '';
           const label = formatDaysRemaining(r.daysRemaining);
           const rem = r.nextReminderDate
             ? `<span class="st-dt-sub tabular">${escapeHtml(t('overview.table.alert', { date: r.nextReminderDate }))}</span>`
             : '';
-          return `<span class="fui fui-badge badge badge--dot ${variantClass}">${escapeHtml(label)}</span>${rem}`;
+          return `<span class="fui fui-badge badge badge--dot" data-expiry="${expiryState(r.daysRemaining)}">${escapeHtml(label)}</span>${rem}`;
         },
       },
       {
@@ -235,10 +233,6 @@ export function OverviewPage({
     <>
       <div className="st-page-head">
         <div className="st-page-head__main">
-          <div className="st-page-head__eyebrow">
-            <span className="st-page-head__dot" aria-hidden="true" />
-            {t('nav.overview')}
-          </div>
           <h1 className="st-page-head__title">{t('overview.title')}</h1>
           <p className="st-page-head__sub">
             {dashboard
@@ -297,7 +291,7 @@ export function OverviewPage({
             <div className="st-kpi__label">
               <span>{t('overview.kpi.upcoming')}</span>
               {dashboard && dashboard.counts.overdue > 0 && (
-                <Badge variant="danger" size="sm" dot>
+                <Badge data-expiry="overdue" size="sm" dot>
                   {t('overview.kpi.overdueBadge', { count: dashboard.counts.overdue })}
                 </Badge>
               )}
