@@ -598,11 +598,22 @@ test.describe('authenticated app', () => {
     const requested = page.waitForRequest(detail);
     await edit('Cloudflare Pro');
     await requested;
+    await expect(dialog.getByRole('alert')).toHaveCount(0);
     await page.keyboard.press('Escape');
     await page.getByTestId('new-subscription-btn').click();
     release();
     await expect(name).toHaveValue('');
     await expect(dialog.locator('button[type="submit"]')).toBeEnabled();
+    const pressedChip = dialog.locator('.st-chip[aria-pressed="true"]').first();
+    const idleChip = dialog.locator('.st-chip[aria-pressed="false"]').first();
+    await expect(pressedChip).toHaveCSS('background-color', 'rgb(242, 242, 242)');
+    await expect(pressedChip).toHaveCSS('color', 'rgb(23, 23, 23)');
+    await expect(idleChip).toHaveCSS('background-color', 'rgb(40, 40, 40)');
+    await page.emulateMedia({ colorScheme: 'light' });
+    await expect(pressedChip).toHaveCSS('background-color', 'rgb(32, 32, 32)');
+    await expect(pressedChip).toHaveCSS('color', 'rgb(255, 255, 255)');
+    await expect(idleChip).toHaveCSS('background-color', 'rgb(240, 240, 239)');
+    await page.keyboard.press('Escape');
   });
 
   test('cashflow uses the workspace month, omits unconvertible amounts and distinguishes lines', async ({ page }) => {

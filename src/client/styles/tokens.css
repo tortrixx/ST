@@ -1033,13 +1033,19 @@ body {
 }
 
 .st-chip[aria-pressed="true"] {
-  background: var(--fabric-selected);
-  color: var(--fabric-on-selected);
-  box-shadow: var(--fabric-edge);
+  background: var(--fabric-primary);
+  color: var(--fabric-on-primary);
+  box-shadow: none;
+}
+
+.st-chip[aria-pressed="true"]:hover {
+  background: var(--fabric-primary-hover);
+  color: var(--fabric-on-primary);
 }
 
 .st-chip:focus-visible {
-  box-shadow: var(--fabric-ring);
+  outline: var(--fabric-focus);
+  outline-offset: 2px;
 }
 
 /* Tables & Lists */

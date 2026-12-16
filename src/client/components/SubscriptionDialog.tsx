@@ -195,6 +195,7 @@ export function SubscriptionDialog({
 
   React.useEffect(() => {
     if (!open) {
+      setLoading(false);
       setLoadedSub(null);
       setError(null);
       return;
@@ -554,7 +555,7 @@ export function SubscriptionDialog({
         </>
       }
     >
-      {loading ? (
+      {loading || (detailMissing && !error) ? (
         <div className="st-form-stack">
           <Skeleton shape="line" width="45%" />
           <Skeleton shape="block" height={36} />

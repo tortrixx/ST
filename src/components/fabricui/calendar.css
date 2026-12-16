@@ -144,7 +144,7 @@
 }
 .day:active .day__face:where(.fui-calendar, .fui-calendar *) { transform: scale(0.94); }
 .day:focus-visible:where(.fui-calendar, .fui-calendar *) { outline: none; }
-.day:focus-visible .day__face:where(.fui-calendar, .fui-calendar *) { box-shadow: var(--fabric-ring); }
+.day:focus-visible .day__face:where(.fui-calendar, .fui-calendar *) { outline: var(--fabric-focus); outline-offset: 2px; }
 
 /* Days from neighbouring months: just quieter numbers, no tiles */
 .day[data-outside]:where(.fui-calendar, .fui-calendar *) { color: var(--fabric-text-faint); }
