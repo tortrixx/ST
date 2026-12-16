@@ -4,6 +4,9 @@ import {
   type ChannelDto,
   type SettingsDto,
 } from '@/client/api/client';
+import Download from 'kubai-icons-react/line/icons/download';
+import Upload from 'kubai-icons-react/line/icons/upload';
+import { KubaiLine } from '@/client/components/AppIcons';
 import { ChannelIcon } from '@/client/components/ChannelIcon';
 import { ChannelSheet } from '@/client/components/ChannelSheet';
 import { t as translate, useT, type MessageKey } from '@/client/i18n';
@@ -34,6 +37,8 @@ export function SettingsPage({ onSettingsChanged }: SettingsPageProps) {
   const [settings, setSettings] = React.useState<SettingsDto | null>(null);
   const [channels, setChannels] = React.useState<ChannelDto[]>([]);
   const [loading, setLoading] = React.useState(true);
+  const [loadError, setLoadError] = React.useState<string | null>(null);
+  const loadVersionRef = React.useRef(0);
 
   // Preferences
   const [timezone, setTimezone] = React.useState('Asia/Shanghai');
@@ -94,9 +99,12 @@ export function SettingsPage({ onSettingsChanged }: SettingsPageProps) {
   // Stable callback: translates at call time so switching language does not
   // reload the page and discard unsaved form edits.
   const loadAll = React.useCallback(async () => {
+    const version = ++loadVersionRef.current;
     setLoading(true);
+    setLoadError(null);
     try {
       const [s, ch] = await Promise.all([api.getSettings(), api.listChannels()]);
+      if (version !== loadVersionRef.current) return;
       setSettings(s);
       setTimezone(s.timezone);
       setDigestHour(s.digestHour === null ? 'null' : String(s.digestHour));
@@ -104,11 +112,14 @@ export function SettingsPage({ onSettingsChanged }: SettingsPageProps) {
       setAdminUsername(s.adminUsername);
       setChannels(ch.items);
     } catch (err) {
+      if (version !== loadVersionRef.current) return;
+      const msg = getErrorMessage(err, 'settings.toast.unableLoad');
+      setLoadError(msg);
       toast.error(translate('settings.toast.loadFailed'), {
-        description: getErrorMessage(err, 'settings.toast.unableLoad'),
+        description: msg,
       });
     } finally {
-      setLoading(false);
+      if (version === loadVersionRef.current) setLoading(false);
     }
   }, []);
 
@@ -332,6 +343,17 @@ export function SettingsPage({ onSettingsChanged }: SettingsPageProps) {
           <Skeleton shape="line" width="35%" />
           <Skeleton shape="block" height={120} />
           <Skeleton shape="block" height={180} />
+        </section>
+      ) : !settings && loadError ? (
+        <section className="st-panel">
+          <div className="st-log-error">
+            <div className="st-form-error" role="alert">{loadError}</div>
+            <div>
+              <Button variant="ghost" size="sm" onClick={() => void loadAll()}>
+                {t('session.retry')}
+              </Button>
+            </div>
+          </div>
         </section>
       ) : (
         <div className="st-settings-stack">
@@ -591,6 +613,7 @@ export function SettingsPage({ onSettingsChanged }: SettingsPageProps) {
                 disabled={exporting}
                 data-testid="export-backup"
               >
+                <KubaiLine icon={Download} size={15} />
                 {exporting ? t('settings.backup.exporting') : t('settings.backup.export')}
               </Button>
             </div>
@@ -670,6 +693,7 @@ export function SettingsPage({ onSettingsChanged }: SettingsPageProps) {
                     disabled={restoring}
                     onClick={() => fileInputRef.current?.click()}
                   >
+                    <KubaiLine icon={Upload} size={15} />
                     {t('settings.backup.chooseFile')}
                   </Button>
                 </div>

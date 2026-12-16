@@ -6,13 +6,20 @@ import {
   type DashboardDto,
   type SubscriptionDto,
 } from '@/client/api/client';
+import Activity from 'kubai-icons-react/line/icons/activity';
+import ChartColumnIncreasing from 'kubai-icons-react/line/icons/chart-column-increasing';
+import LayoutGrid from 'kubai-icons-react/line/icons/layout-grid';
+import LogOut from 'kubai-icons-react/line/icons/log-out';
+import Search from 'kubai-icons-react/line/icons/search';
+import Settings from 'kubai-icons-react/line/icons/settings';
+import { KubaiLine } from '@/client/components/AppIcons';
+import { BrandMark } from '@/client/components/BrandMark';
 import { LanguageSwitch } from '@/client/components/LanguageSwitch';
 import { formatCategoryLabel } from '@/client/lib/format';
 import { useSystemTheme } from '@/client/lib/theme';
 import { getErrorMessage } from '@/client/lib/errors';
 import { t as translate, useT } from '@/client/i18n';
 import { AuthGate } from '@/client/pages/AuthGate';
-import { LogsPage } from '@/client/pages/LogsPage';
 import { OverviewPage } from '@/client/pages/OverviewPage';
 import { Button } from '@/components/fabricui/button';
 import { CommandMenu, type CommandGroup, type CommandItem } from '@/components/fabricui/command';
@@ -24,6 +31,7 @@ const SubscriptionDialog = React.lazy(async () => ({
   default: (await import('@/client/components/SubscriptionDialog')).SubscriptionDialog,
 }));
 const AnalyticsPage = React.lazy(async () => ({ default: (await import('@/client/pages/AnalyticsPage')).AnalyticsPage }));
+const LogsPage = React.lazy(async () => ({ default: (await import('@/client/pages/LogsPage')).LogsPage }));
 const SettingsPage = React.lazy(async () => ({ default: (await import('@/client/pages/SettingsPage')).SettingsPage }));
 
 type AppView = 'overview' | 'analytics' | 'logs' | 'settings';
@@ -43,13 +51,12 @@ const VIEW_ICONS = {
     '<path d="M17 17L21 21" /><path d="M19 11C19 6.58172 15.4183 3 11 3C6.58172 3 3 6.58172 3 11C3 15.4183 6.58172 19 11 19C15.4183 19 19 15.4183 19 11Z" />',
 } as const;
 
-function NavIcon({ name }: { name: keyof typeof VIEW_ICONS }) {
-  return (
-    <svg className="icon st-nav__icon" viewBox="0 0 24 24" aria-hidden="true">
-      <g dangerouslySetInnerHTML={{ __html: VIEW_ICONS[name] }} />
-    </svg>
-  );
-}
+const NAV_ICON_COMPONENTS = {
+  overview: LayoutGrid,
+  analytics: ChartColumnIncreasing,
+  logs: Activity,
+  settings: Settings,
+} as const;
 
 const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.platform);
 const MOD_KEY = IS_MAC ? '⌘' : 'Ctrl';
@@ -400,7 +407,9 @@ export function App() {
             <div className="st-auth-card" role="alert">
               <div className="st-auth-card__head">
                 <div className="st-brand">
-                  <span className="st-brand__mark" aria-hidden="true">ST</span>
+                  <span className="st-brand__mark" aria-hidden="true">
+                    <BrandMark />
+                  </span>
                   <span className="st-brand__title">SubsTracker</span>
                 </div>
                 <LanguageSwitch />
@@ -439,7 +448,7 @@ export function App() {
                     aria-label={`SubsTracker — ${t('nav.overviewHint')}`}
                   >
                     <span className="st-brand__mark" aria-hidden="true">
-                      ST
+                      <BrandMark />
                     </span>
                     <span className="st-brand__title">SubsTracker</span>
                   </button>
@@ -447,6 +456,7 @@ export function App() {
                   <nav className="st-nav" aria-label={t('app.primaryNav')}>
                     {NAV_ORDER.map((item) => {
                       const active = view === item.view;
+                      const Icon = NAV_ICON_COMPONENTS[item.view];
                       return (
                         <button
                           key={item.view}
@@ -457,7 +467,7 @@ export function App() {
                           title={`${t(item.hintKey)} · G → ${item.key}`}
                           onClick={() => setView(item.view)}
                         >
-                          <NavIcon name={item.view} />
+                          <KubaiLine icon={Icon} size={17} />
                           <span>{t(item.labelKey)}</span>
                         </button>
                       );
@@ -480,7 +490,7 @@ export function App() {
                     data-side="bottom"
                     onClick={() => setCmdOpen(true)}
                   >
-                    <NavIcon name="search" />
+                    <KubaiLine icon={Search} size={15} />
                     <span className="st-cmd-btn__label">{t('app.commandTrigger')}</span>
                     <span className="st-cmd-btn__keys" aria-hidden="true">
                       <kbd>{MOD_KEY}</kbd>
@@ -496,7 +506,7 @@ export function App() {
                     aria-label={t('action.signOut')}
                     title={t('action.signOut')}
                   >
-                    <NavIcon name="logout" />
+                    <KubaiLine icon={LogOut} size={15} />
                     <span className="st-signout-btn__label">{t('action.signOut')}</span>
                   </Button>
                 </div>
@@ -518,9 +528,16 @@ export function App() {
               )}
               <React.Suspense fallback={<Skeleton shape="block" height={160} />}>
                 {view === 'analytics' && (
-                  <AnalyticsPage dashboard={dashboard} subscriptions={subscriptions} theme={theme} />
+                  <AnalyticsPage
+                    dashboard={dashboard}
+                    subscriptions={subscriptions}
+                    theme={theme}
+                    loading={dataLoading}
+                  />
                 )}
-                {view === 'logs' && <LogsPage subscriptions={subscriptions} />}
+                {view === 'logs' && (
+                  <LogsPage subscriptions={subscriptions} timezone={dashboard?.timezone} />
+                )}
                 {view === 'settings' && <SettingsPage onSettingsChanged={refreshData} />}
               </React.Suspense>
             </main>
@@ -528,6 +545,7 @@ export function App() {
             <nav className="st-mobile-nav" aria-label={t('app.mobileNav')}>
               {NAV_ORDER.map((item) => {
                 const active = view === item.view;
+                const Icon = NAV_ICON_COMPONENTS[item.view];
                 return (
                   <button
                     key={item.view}
@@ -537,7 +555,7 @@ export function App() {
                     aria-current={active ? 'page' : undefined}
                     onClick={() => setView(item.view)}
                   >
-                    <NavIcon name={item.view} />
+                    <KubaiLine icon={Icon} size={20} />
                     <span>{t(item.labelKey)}</span>
                   </button>
                 );
@@ -564,6 +582,7 @@ export function App() {
                   subscriptionId={editingSubId}
                   defaultCurrency={dashboard?.defaultCurrency ?? 'CNY'}
                   defaultToday={dashboard?.today}
+                  defaultTimezone={dashboard?.timezone}
                   existingCategories={existingCategories}
                   onSaved={refreshData}
                 />

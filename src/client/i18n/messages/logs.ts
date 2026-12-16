@@ -8,24 +8,38 @@ export const en = {
   'logs.tabs.scheduler': 'Scheduler Runs ({count})',
   'logs.system': 'System',
 
-  // Delivery log statuses
+  // Delivery log statuses & filters
   'logs.status.delivered': 'Delivered',
   'logs.status.failed': 'Failed',
+  'logs.filter.all': 'All',
+  'logs.filter.failed': 'Failed ({count})',
 
   // Delivery logs table
   'logs.deliveries.empty': 'No notification delivery logs recorded yet.',
+  'logs.deliveries.emptyFiltered': 'No failed deliveries.',
   'logs.deliveries.time': 'Time',
   'logs.deliveries.channel': 'Channel',
   'logs.deliveries.target': 'Target',
+  'logs.deliveries.targetRule': 'Target & rule',
   'logs.deliveries.rule': 'Rule',
   'logs.deliveries.status': 'Status',
+  'logs.deliveries.statusDetail': 'Status & detail',
   'logs.deliveries.detail': 'Detail',
   'logs.deliveries.loadOlder': 'Load older deliveries',
 
-  // Scheduler runs table
+  // Humanized delivery rules
+  'logs.rule.dueToday': 'Due today',
+  'logs.rule.offsetDays': '{days}d before due',
+  'logs.rule.overdue': 'Overdue repeat',
+  'logs.rule.manualTest': 'Manual test',
+  'logs.rule.thirdPartyApi': 'Webhook API',
+
+  // Scheduler runs table & grouped outcomes
   'logs.runs.empty': 'No hourly scheduler runs recorded yet.',
+  'logs.runs.time': 'Time',
   'logs.runs.started': 'Started',
   'logs.runs.localHour': 'Local Hour',
+  'logs.runs.outcome': 'Outcome',
   'logs.runs.window': 'Window',
   'logs.runs.checked': 'Checked',
   'logs.runs.matched': 'Matched',
@@ -36,9 +50,20 @@ export const en = {
   'logs.runs.offHour': 'Off-hour',
   'logs.runs.statusOk': 'OK',
   'logs.runs.statusError': 'Error',
+  'logs.runs.noActiveSubs': 'No active subscriptions',
+  'logs.runs.noTriggers': 'Checked {count} · no triggers',
+  'logs.runs.checkedCount': 'Checked {count}',
+  'logs.runs.matchedCount': 'Matched {count}',
+  'logs.runs.dedupedCount': 'Deduped {count}',
+  'logs.runs.sentCount': 'Sent {count}',
+  'logs.runs.autoRenewedCount': 'Auto-renewed {count}',
+  'logs.runs.idleGroupSummary': '{count} routine checks with no triggers',
+  'logs.runs.expandGroup': 'Expand',
+  'logs.runs.collapseGroup': 'Collapse',
+  'logs.runs.timezoneNote': 'Timezone: {tz}',
   'logs.runs.loadOlder': 'Load older runs',
 
-  // Toasts
+  // Toasts & load errors
   'logs.toast.deliveriesLoadFailed': 'Failed to load delivery logs',
   'logs.toast.unableLoadDeliveries': 'Unable to load delivery logs',
   'logs.toast.runsLoadFailed': 'Failed to load scheduler runs',
@@ -55,19 +80,32 @@ export const zh: Record<keyof typeof en, string> = {
 
   'logs.status.delivered': '已送达',
   'logs.status.failed': '发送失败',
+  'logs.filter.all': '全部',
+  'logs.filter.failed': '仅失败（{count}）',
 
   'logs.deliveries.empty': '暂无通知发送记录。',
+  'logs.deliveries.emptyFiltered': '暂无发送失败记录。',
   'logs.deliveries.time': '时间',
   'logs.deliveries.channel': '渠道',
   'logs.deliveries.target': '目标',
+  'logs.deliveries.targetRule': '目标与规则',
   'logs.deliveries.rule': '规则',
   'logs.deliveries.status': '状态',
+  'logs.deliveries.statusDetail': '状态与详情',
   'logs.deliveries.detail': '详情',
   'logs.deliveries.loadOlder': '加载更早的发送记录',
 
+  'logs.rule.dueToday': '到期当天提醒',
+  'logs.rule.offsetDays': '提前 {days} 天提醒',
+  'logs.rule.overdue': '逾期重复提醒',
+  'logs.rule.manualTest': '手动测试',
+  'logs.rule.thirdPartyApi': '第三方触发',
+
   'logs.runs.empty': '暂无每小时定时任务运行记录。',
+  'logs.runs.time': '时间',
   'logs.runs.started': '开始时间',
   'logs.runs.localHour': '本地小时',
+  'logs.runs.outcome': '执行结果',
   'logs.runs.window': '摘要窗口',
   'logs.runs.checked': '检查',
   'logs.runs.matched': '命中',
@@ -78,6 +116,17 @@ export const zh: Record<keyof typeof en, string> = {
   'logs.runs.offHour': '窗口外',
   'logs.runs.statusOk': '正常',
   'logs.runs.statusError': '异常',
+  'logs.runs.noActiveSubs': '无启用订阅',
+  'logs.runs.noTriggers': '检查 {count} 项 · 无触发',
+  'logs.runs.checkedCount': '检查 {count} 项',
+  'logs.runs.matchedCount': '命中 {count} 项',
+  'logs.runs.dedupedCount': '去重 {count} 项',
+  'logs.runs.sentCount': '发送 {count} 条',
+  'logs.runs.autoRenewedCount': '自动续订 {count} 项',
+  'logs.runs.idleGroupSummary': '其余 {count} 次例行检查无触发',
+  'logs.runs.expandGroup': '展开',
+  'logs.runs.collapseGroup': '收起',
+  'logs.runs.timezoneNote': '时区：{tz}',
   'logs.runs.loadOlder': '加载更早的运行记录',
 
   'logs.toast.deliveriesLoadFailed': '加载发送记录失败',

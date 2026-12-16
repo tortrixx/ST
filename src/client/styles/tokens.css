@@ -50,6 +50,7 @@
   --fabric-weave: 0.72;
   --fabric-fold-shade: 0.62;
   --fabric-icon-bg: 30;
+  --kl-bg: var(--fabric-surface);
   --fabric-ring: inset 0 0 0 2px var(--fabric-focus-color);
   --fabric-focus: 2px solid var(--fabric-focus-color);
   --fabric-focus-color: var(--fabric-primary);
@@ -123,6 +124,7 @@
   --fabric-weave: 0.48;
   --fabric-fold-shade: 0.2;
   --fabric-icon-bg: 255;
+  --kl-bg: var(--fabric-surface);
   --fabric-ring: inset 0 0 0 2px var(--fabric-focus-color);
   --fabric-focus: 2px solid var(--fabric-focus-color);
   --fabric-focus-color: var(--fabric-primary);
@@ -176,6 +178,34 @@
 :where(.fui) .icon--sm {
   width: 16px;
   height: 16px;
+}
+
+:where(.fui) .st-kicon {
+  display: block;
+  flex: none;
+  color: inherit;
+}
+
+.fui-btn .st-kicon {
+  width: 15px;
+  height: 15px;
+}
+
+.fui-btn--lg .st-kicon {
+  width: 16px;
+  height: 16px;
+}
+
+.input > .st-kicon {
+  width: 16px;
+  height: 16px;
+  color: var(--fabric-text-dim);
+}
+
+.cal__label > .st-kicon {
+  width: 16px;
+  height: 16px;
+  color: var(--fabric-icon);
 }
 
 :where(.fui) .cloth {
@@ -576,9 +606,25 @@ body {
   color: var(--fabric-on-primary);
   display: grid;
   place-items: center;
-  font-size: 12.5px;
-  font-weight: 700;
-  letter-spacing: -0.04em;
+  flex: none;
+  transition: transform 160ms ease;
+}
+
+.st-brand__svg {
+  display: block;
+}
+
+button.st-brand:hover .st-brand__mark {
+  transform: scale(1.04);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .st-brand__mark {
+    transition: none;
+  }
+  button.st-brand:hover .st-brand__mark {
+    transform: none;
+  }
 }
 
 .st-brand__title {
@@ -635,7 +681,8 @@ body {
   outline-offset: 2px;
 }
 
-.st-nav__icon.icon {
+.st-nav__icon.icon,
+.st-nav__btn .st-kicon {
   color: inherit;
   width: 17px;
   height: 17px;
@@ -718,10 +765,17 @@ body {
   box-shadow: var(--fabric-ring);
 }
 
-.st-cmd-btn .icon {
+.st-cmd-btn .icon,
+.st-cmd-btn .st-kicon {
   width: 15px;
   height: 15px;
   flex: none;
+  color: var(--fabric-text-dim);
+  transition: color 140ms var(--fabric-ease-out);
+}
+
+.st-cmd-btn:hover .st-kicon {
+  color: var(--fabric-text);
 }
 
 .st-cmd-btn__keys {
@@ -763,7 +817,8 @@ body {
   box-shadow: var(--fabric-ring);
 }
 
-.st-icon-btn .icon {
+.st-icon-btn .icon,
+.st-icon-btn .st-kicon {
   width: 17px;
   height: 17px;
 }
@@ -796,7 +851,8 @@ body {
   opacity: 0.4;
   cursor: not-allowed;
 }
-.st-secret-toggle .icon {
+.st-secret-toggle .icon,
+.st-secret-toggle .st-kicon {
   width: 16px;
   height: 16px;
 }
@@ -1360,7 +1416,37 @@ body {
   color: var(--fabric-primary);
 }
 
+.st-log-empty .st-kicon {
+  --kl-bg: var(--fabric-card);
+}
+
 /* Simple Log Table */
+.st-log-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.st-log-bar--meta {
+  justify-content: flex-end;
+  padding: 0 2px;
+}
+
+.st-log-error {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 6px 0;
+}
+
+.st-panel-empty {
+  margin: 24px 0;
+  font-size: 13px;
+  color: var(--fabric-text-dim);
+}
+
 .st-log-table-wrap {
   width: 100%;
   overflow-x: auto;
@@ -1368,13 +1454,14 @@ body {
 
 .st-log-table {
   width: 100%;
+  min-width: 560px;
   border-collapse: collapse;
   font-size: 13px;
 }
 
 .st-log-table th {
   text-align: left;
-  padding: 10px 12px;
+  padding: 8px 12px 10px;
   font-size: 12px;
   font-weight: 500;
   color: var(--fabric-text-dim);
@@ -1383,14 +1470,160 @@ body {
 }
 
 .st-log-table td {
-  padding: 11px 12px;
+  padding: 12px;
   border-bottom: 1px solid var(--fabric-hairline);
   color: var(--fabric-text);
-  vertical-align: top;
+  vertical-align: middle;
 }
 
-.st-log-table tr:last-child td {
+.st-log-table tbody tr {
+  transition: background-color 120ms ease-out;
+}
+
+.st-log-table tbody tr:hover {
+  background: var(--fabric-tint);
+}
+
+.st-log-table tbody tr:last-child td {
   border-bottom: none;
+}
+
+.st-log-cell--time {
+  white-space: nowrap;
+  color: var(--fabric-text-mid);
+  width: 1%;
+}
+
+.st-log-primary {
+  font-weight: 500;
+  color: var(--fabric-text);
+  line-height: 1.35;
+}
+
+.st-log-secondary {
+  font-size: 12px;
+  color: var(--fabric-text-dim);
+  line-height: 1.4;
+}
+
+.st-log-channel {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 500;
+  color: var(--fabric-text);
+  white-space: nowrap;
+}
+
+.st-log-status-cell {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.st-log-detail {
+  font-size: 12px;
+  color: var(--fabric-text-mid);
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.st-log-detail--error {
+  color: var(--fabric-danger);
+}
+
+.st-log-outcome {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.st-log-metric {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--fabric-text);
+}
+
+.st-log-sep {
+  color: var(--fabric-text-dim);
+}
+
+.st-log-reason {
+  margin-top: 3px;
+  font-size: 12px;
+  color: var(--fabric-text-dim);
+  word-break: break-word;
+}
+
+.st-log-reason--error {
+  color: var(--fabric-danger);
+}
+
+.st-log-window {
+  display: inline-block;
+  font-size: 12px;
+  color: var(--fabric-text-dim);
+  white-space: nowrap;
+}
+
+.st-log-window--active {
+  color: var(--fabric-text-mid);
+  font-weight: 500;
+}
+
+.st-log-quiet-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--fabric-text-dim);
+}
+
+.st-log-quiet-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--fabric-neutral);
+}
+
+.st-log-row--collapsed td,
+.st-log-row--group-open td {
+  background: var(--fabric-panel);
+  padding-top: 9px;
+  padding-bottom: 9px;
+}
+
+.st-log-row--nested td:first-child {
+  padding-left: 22px;
+}
+
+.st-log-expand-btn {
+  all: unset;
+  box-sizing: border-box;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: var(--fabric-radius-sm);
+  background: var(--fabric-raised);
+  color: var(--fabric-text-mid);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  transition: background-color 120ms ease-out, color 120ms ease-out;
+}
+
+.st-log-expand-btn:hover {
+  background: var(--fabric-raised-hi);
+  color: var(--fabric-text);
+}
+
+.st-log-expand-btn:focus-visible {
+  outline: var(--fabric-focus);
+  outline-offset: 2px;
 }
 
 /* ==========================================================================
@@ -1856,7 +2089,8 @@ dialog.st-modal[open] {
     -webkit-tap-highlight-color: transparent;
     position: relative;
   }
-  .st-mobile-nav__btn .icon {
+  .st-mobile-nav__btn .icon,
+  .st-mobile-nav__btn .st-kicon {
     width: 20px;
     height: 20px;
   }

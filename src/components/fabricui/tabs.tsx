@@ -69,7 +69,15 @@ export function Tabs({ items, value, defaultValue, onValueChange, label, classNa
     }));
     engine.current = m.instance;
     openValue.current = latest.current.items[m.instance.i]?.value;
-    return () => { clearTimeout(back); engine.current = null; m.dispose(); };
+    const list = root.current?.querySelector(".tabs__list");
+    const ro = typeof ResizeObserver !== "undefined" && list ? new ResizeObserver(() => m.instance.reposition()) : null;
+    if (ro && list) {
+      ro.observe(list);
+      list.querySelectorAll(".tab").forEach(tab => ro.observe(tab));
+    }
+    const mo = typeof MutationObserver !== "undefined" && list ? new MutationObserver(() => m.instance.reposition()) : null;
+    if (mo && list) mo.observe(list, { childList: true, subtree: true, characterData: true });
+    return () => { clearTimeout(back); ro?.disconnect(); mo?.disconnect(); engine.current = null; m.dispose(); };
   }, [values, sync]);
 
   // controlled: follow the value

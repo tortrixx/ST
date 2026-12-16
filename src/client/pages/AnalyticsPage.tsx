@@ -10,6 +10,7 @@ import {
 import { convertCurrency } from '@/domain/currency';
 import { addDaysYmd } from '@/domain/time';
 import { Badge } from '@/components/fabricui/badge';
+import { Skeleton } from '@/components/fabricui/skeleton';
 import {
   BarChart,
   ChartCard,
@@ -26,6 +27,7 @@ export interface AnalyticsPageProps {
   dashboard: DashboardDto | null;
   subscriptions: SubscriptionDto[];
   theme: 'dark' | 'light';
+  loading?: boolean;
 }
 
 const RATE_SOURCE_KEYS: Record<
@@ -121,7 +123,7 @@ function compactBarLabel(label: string, maxPillWidth: number): string {
   return base ? `${base}…` : `${chars[0] ?? ''}…`;
 }
 
-export function AnalyticsPage({ dashboard, subscriptions, theme }: AnalyticsPageProps) {
+export function AnalyticsPage({ dashboard, subscriptions, theme, loading = false }: AnalyticsPageProps) {
   const t = useT();
   const viewportWidth = useViewportWidth();
   const [horizon, setHorizon] = React.useState<number>(30);
@@ -259,7 +261,24 @@ export function AnalyticsPage({ dashboard, subscriptions, theme }: AnalyticsPage
         </div>
       </div>
 
-      <div className="st-charts-grid">
+      {loading && !dashboard ? (
+        <div className="st-charts-grid">
+          <section className="st-panel st-chart-full">
+            <Skeleton shape="line" width="35%" />
+            <Skeleton shape="block" height={220} />
+          </section>
+          <section className="st-panel">
+            <Skeleton shape="line" width="45%" />
+            <Skeleton shape="block" height={180} />
+          </section>
+          <section className="st-panel">
+            <Skeleton shape="line" width="45%" />
+            <Skeleton shape="block" height={180} />
+          </section>
+        </div>
+      ) : (
+        <>
+          <div className="st-charts-grid">
         {/* Upcoming 7d / 30d Cashflow */}
         <ChartCard className="st-chart-full">
           <ChartHeader>
@@ -307,7 +326,7 @@ export function AnalyticsPage({ dashboard, subscriptions, theme }: AnalyticsPage
             </div>
           </ChartHeader>
           {categoryChart.labels.length === 0 ? (
-            <p style={{ margin: '24px 0', fontSize: 13, color: 'var(--fabric-text-dim)' }}>
+            <p className="st-panel-empty">
               {t('analytics.category.empty')}
             </p>
           ) : (
@@ -380,11 +399,13 @@ export function AnalyticsPage({ dashboard, subscriptions, theme }: AnalyticsPage
             </table>
           </div>
         ) : (
-          <p style={{ margin: 0, fontSize: 13, color: 'var(--fabric-text-dim)' }}>
+          <p className="st-panel-empty">
             {t('analytics.table.empty')}
           </p>
         )}
       </section>
+        </>
+      )}
     </>
   );
 }

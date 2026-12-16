@@ -909,14 +909,22 @@ test.describe('authenticated app', () => {
     const create = page.getByTestId('new-subscription-btn');
     await expect(html).toHaveAttribute('data-theme', 'dark');
     await expect(currentView).toHaveCSS('color', 'rgb(23, 23, 23)');
+    await expect(currentView.locator('.st-kicon.kubai-line')).toHaveCSS('color', 'rgb(23, 23, 23)');
     await expect(create).toHaveCSS('color', 'rgb(23, 23, 23)');
     await expect(page.getByTestId('theme-toggle')).toHaveCount(0);
     await page.evaluate(() => localStorage.setItem('substracker_theme', 'light'));
     await page.emulateMedia({ colorScheme: 'light' });
     await expect(html).toHaveAttribute('data-theme', 'light');
     await expect(currentView).toHaveCSS('color', 'rgb(255, 255, 255)');
+    await expect(currentView.locator('.st-kicon.kubai-line')).toHaveCSS('color', 'rgb(255, 255, 255)');
     await expect(create).toHaveCSS('color', 'rgb(255, 255, 255)');
     await expect(sectionOf(page).locator('.segmented__option:has(:checked)')).toHaveCSS('mix-blend-mode', 'normal');
+    // Kubai linear icons animate on button hover without CSP issues.
+    const analyticsIcon = nav.locator('[data-view="analytics"] .st-kicon.kubai-line');
+    const restSvg = await analyticsIcon.innerHTML();
+    await nav.locator('[data-view="analytics"]').hover();
+    await expect.poll(async () => (await analyticsIcon.innerHTML()) !== restSvg).toBe(true);
+    await page.mouse.move(0, 0);
     await page.reload();
     await expect(page.getByTestId('new-subscription-btn')).toBeVisible();
     await expect(html).toHaveAttribute('data-theme', 'light');
@@ -981,15 +989,18 @@ test.describe('authenticated app', () => {
     const deliveryPanel = await panelForTab(page, /Delivery Logs \(\d+\)/);
     await expect(deliveryPanel.locator('.tabpanel__body')).toBeVisible();
     await expect(deliveryPanel).toContainText('No notification delivery logs recorded yet.');
+    await expect(deliveryPanel.locator('.st-log-empty .st-kicon.kubai-line')).toBeVisible();
     await schedulerTab.click();
     await expect(schedulerTab).toHaveAttribute('aria-selected', 'true');
     const schedulerPanel = await panelForTab(page, /Scheduler Runs \(\d+\)/);
     await expect(schedulerPanel.locator('.tabpanel__body')).toBeVisible();
     await expect(schedulerPanel).toContainText('No hourly scheduler runs recorded yet.');
+    await expect(schedulerPanel.locator('.st-log-empty .st-kicon.kubai-line')).toBeVisible();
 
     // --- Settings + centered channel dialog ---
     await nav.locator('[data-view="settings"]').click();
     await expect(h1).toHaveText('Settings');
+    await expect(page.getByTestId('export-backup').locator('.st-kicon.kubai-line')).toBeVisible();
     await expect(page.locator('.st-channel-card')).toHaveCount(11);
     for (const title of [
       'General & Preferences',
@@ -1615,7 +1626,9 @@ test.describe('authenticated app', () => {
     await expect(secret).toHaveAttribute('type', 'text');
     await expect(secret).toHaveValue('re_new_secret_value');
     await expect(reveal).toHaveAttribute('aria-label', 'Hide secret');
+    await expect(reveal.locator('.st-kicon.kubai-line')).toBeVisible();
     await reveal.click();
+    await expect(reveal.locator('.st-kicon.kubai-line')).toBeVisible();
     await expect(secret).toHaveClass(/st-secret-input--masked/);
     expect(await secret.evaluate((el) => getComputedStyle(el).getPropertyValue('-webkit-text-security'))).toBe('disc');
 
@@ -1942,5 +1955,116 @@ test.describe('authenticated app', () => {
     expect(schedulerLayout.panelRight).toBeLessThanOrEqual(390);
     expect(schedulerLayout.wrapScrollWidth).toBeGreaterThan(schedulerLayout.wrapClientWidth);
     expect(schedulerLayout.pageScrollWidth).toBeLessThanOrEqual(schedulerLayout.viewportWidth);
+  });
+
+  test('K. Logs fold idle scheduler streaks, humanize deliveries, and Settings recovers from load failure', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await ensureBaseSubscriptions(page);
+    await page.reload();
+    await waitForData(page);
+
+    const idleRuns = Array.from({ length: 25 }, (_, i) => {
+      const dt = new Date(Date.UTC(2026, 11, 16, 13 - i, 0, 0));
+      return {
+        id: `k-idle-${i}`,
+        startedAt: dt.toISOString(),
+        finishedAt: new Date(dt.getTime() + 500).toISOString(),
+        timezone: 'Asia/Shanghai',
+        localHour: ((21 - i) % 24 + 24) % 24,
+        inWindow: i < 13,
+        checkedCount: 2,
+        matchedCount: 0,
+        dedupedCount: 0,
+        sentCount: 0,
+        autoRenewedCount: 0,
+        status: 'ok',
+        reason: '',
+      };
+    });
+    const deliveries = [
+      {
+        id: 'k-del-1',
+        runId: null,
+        subscriptionId: null,
+        ruleKey: 'offset_7',
+        channelId: 'resend',
+        status: 'sent',
+        errorMessage: null,
+        responseExcerpt: '200 OK',
+        createdAt: '2026-12-16T08:00:00.000Z',
+      },
+      {
+        id: 'k-del-2',
+        runId: null,
+        subscriptionId: null,
+        ruleKey: 'overdue',
+        channelId: 'telegram',
+        status: 'failed',
+        errorMessage: 'HTTP 401 Unauthorized',
+        responseExcerpt: null,
+        createdAt: '2026-12-16T07:00:00.000Z',
+      },
+    ];
+
+    await page.route('**/api/logs/deliveries*', (route) =>
+      route.fulfill({ json: { items: [], nextBefore: null, hasMore: false } }),
+    );
+    await page.route('**/api/logs/scheduler*', (route) =>
+      route.fulfill({ json: { items: idleRuns, nextBefore: null, hasMore: false } }),
+    );
+
+    const nav = page.locator('.st-nav');
+    await nav.locator('[data-view="logs"]').click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Activity Logs');
+    const emptyBody = page.locator('.tabpanel[data-visible] .tabpanel__body');
+    await expect(emptyBody).toContainText('No notification delivery logs recorded yet.');
+    // Hidden scheduler tab (25 runs) must not inflate the compact empty delivery panel.
+    const emptyHeight = await emptyBody.evaluate((el) => el.getBoundingClientRect().height);
+    expect(emptyHeight).toBeLessThan(260);
+
+    const schedulerTab = page.getByRole('tab', { name: /Scheduler Runs \(25\)/ });
+    await schedulerTab.click();
+    await expect(schedulerTab).toHaveAttribute('aria-selected', 'true');
+    const runRows = page.locator('.tabpanel[data-visible] .st-log-table tbody tr');
+    // Latest run + 1 collapsed group of 24 routine checks.
+    await expect(runRows).toHaveCount(2);
+    await expect(page.locator('.tabpanel[data-visible]')).toContainText('24 routine checks with no triggers');
+    await page.locator('.st-log-expand-btn').click();
+    await expect(runRows).toHaveCount(26);
+    await page.locator('.st-log-expand-btn').click();
+    await expect(runRows).toHaveCount(2);
+
+    // Populated Delivery Logs: readable channels, humanized rules, and failure filter.
+    await page.unroute('**/api/logs/deliveries*');
+    await page.route('**/api/logs/deliveries*', (route) =>
+      route.fulfill({ json: { items: deliveries, nextBefore: null, hasMore: false } }),
+    );
+    await page.getByRole('tab', { name: /Delivery Logs/ }).click();
+    await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+    const deliveryRows = page.locator('.tabpanel[data-visible] .st-log-table tbody tr');
+    await expect(deliveryRows).toHaveCount(2);
+    await expect(deliveryRows.nth(0)).toContainText('7d before due');
+    await expect(deliveryRows.nth(0)).toContainText('Resend Email');
+    await expect(deliveryRows.nth(1)).toContainText('Overdue repeat');
+    await expect(deliveryRows.nth(1)).toContainText('Telegram Bot');
+
+    await page.getByRole('button', { name: 'Failed (1)' }).click();
+    await expect(deliveryRows).toHaveCount(1);
+    await expect(deliveryRows.first()).toContainText('HTTP 401 Unauthorized');
+    await page.getByRole('button', { name: 'All', exact: true }).click();
+    await expect(deliveryRows).toHaveCount(2);
+
+    // Settings load failure renders an error alert with Retry instead of a blank broken form.
+    await page.route(
+      '**/api/settings',
+      (route) => route.fulfill({ status: 503, json: { error: 'Settings temporarily unavailable' } }),
+      { times: 1 },
+    );
+    await nav.locator('[data-view="settings"]').click();
+    await expect(page.locator('main [role="alert"]')).toContainText('Settings temporarily unavailable');
+    await page.locator('main').getByRole('button', { name: 'Retry' }).click();
+    await expect(page.getByTestId('export-backup')).toBeVisible();
   });
 });

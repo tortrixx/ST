@@ -1,5 +1,6 @@
 import * as React from 'react';
 import { t } from '@/client/i18n';
+import { BrandMark } from '@/client/components/BrandMark';
 
 interface ErrorBoundaryState {
   hasError: boolean;
@@ -23,7 +24,7 @@ export class ErrorBoundary extends React.Component<React.PropsWithChildren, Erro
         <div className="st-error-page" role="alert">
           <div className="st-error-card">
             <span className="st-brand__mark" aria-hidden="true">
-              ST
+              <BrandMark />
             </span>
             <h1 className="st-error-card__title">{t('error.boundaryTitle')}</h1>
             <p className="st-error-card__desc">{t('error.boundaryDescription')}</p>

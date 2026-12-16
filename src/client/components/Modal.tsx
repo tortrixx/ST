@@ -1,4 +1,6 @@
 import * as React from 'react';
+import X from 'kubai-icons-react/line/icons/x';
+import { KubaiLine } from '@/client/components/AppIcons';
 
 export interface ModalProps {
   open: boolean;
@@ -27,13 +29,6 @@ export interface ModalProps {
   /** Optional autocomplete policy for the modal's form (e.g. channel secrets opt out entirely). */
   formAutoComplete?: string;
 }
-
-const CLOSE_ICON = (
-  <svg className="icon icon--sm" viewBox="0 0 24 24" aria-hidden="true">
-    <path d="M18.9991 19L5 5.00098" />
-    <path d="M19 5L5.00092 18.999" />
-  </svg>
-);
 
 /**
  * Accessible centered modal built on the native <dialog> element:
@@ -233,7 +228,7 @@ export function Modal({
             onClick={requestClose}
             disabled={!dismissible}
           >
-            {CLOSE_ICON}
+            <KubaiLine icon={X} size={16} />
           </button>
         </header>
         <div className={['st-modal__body', bodyClassName].filter(Boolean).join(' ')}>{children}</div>

@@ -15,13 +15,13 @@ flowchart LR
 
 ## 界面加载与状态
 
-总览随入口加载，分析、设置和订阅弹窗按需加载。所有视图共用一份样式表。工作区刷新后只接收最后一次请求的结果，退出时使未完成的刷新失效。总览的快捷续订按订阅 ID 记录进行中的请求，切换视图不会重置，退出会话时清空。黑白灰用于导航与操作，状态色始终配合文字。邮件依据提醒规则键选择单条提醒标题，主题行可独立变化。
+总览随入口加载，分析、日志、设置和订阅弹窗按需加载。所有视图共用一份样式表。工作区刷新后只接收最后一次请求的结果，退出时使未完成的刷新失效。总览的快捷续订按订阅 ID 记录进行中的请求，切换视图不会重置，退出会话时清空。黑白灰用于导航与操作，状态色始终配合文字。线性动态图标从按需引入的单图标模块加载，颜色跟随 `currentColor`，并在 `prefers-reduced-motion: reduce` 下停用过渡动画。邮件依据提醒规则键选择单条提醒标题，主题行可独立变化。
 
 ## 技术栈
 
 | 层 | 选型 |
 |---|---|
-| 前端 | React 19、TypeScript、Vite 6；FabricKit 本地组件与 `--fabric-*` 黑白令牌（无 Tailwind）；自研中英 i18n |
+| 前端 | React 19、TypeScript、Vite 6；FabricKit 本地组件与 `--fabric-*` 黑白令牌（无 Tailwind）；`kubai-icons-react` 线性动态图标（MIT，按需单图标导入）；自研中英 i18n |
 | API | Hono 4 on Cloudflare Workers（TypeScript） |
 | 存储 | Cloudflare D1 + Wrangler SQL 迁移（`migrations/`） |
 | 定时任务 | Workers Cron `0 * * * *`（每小时） |
@@ -37,7 +37,7 @@ flowchart LR
 | `src/worker/` | `index.ts`（fetch + scheduled 入口）、`app.ts`（路由挂载、CSRF 守卫、统一错误）、`http.ts`（JSON 解析、安全响应头）、`rate-limit.ts`、`auth/`、`db/repositories.ts`（全部 SQL）、`routes/`、`notify/`（渠道元数据/适配器/脱敏/SSRF、Resend HTML 邮件模板）、`scheduler.ts` |
 | `src/client/` | `main.tsx`、`App.tsx`（导航、快捷键、命令菜单、弹窗）、`api/client.ts`、`pages/`（总览/分析/日志/设置/登录）、`components/`、`i18n/`、`lib/` |
 | `src/components/fabricui/`、`src/lib/fabricui/` | 无依赖 UI 组件与其原生 JS 引擎（表格、日历、图表、命令菜单、Toast 等） |
-| `public/` | `favicon.svg` 与首屏主题脚本 `theme-init.js`（按 `prefers-color-scheme` 在首屏前设置 `data-theme`；外置以满足 CSP `script-src 'self'`） |
+| `public/` | 几何品牌 `favicon.svg` 与首屏主题脚本 `theme-init.js`（按 `prefers-color-scheme` 在首屏前设置 `data-theme`；外置以满足 CSP `script-src 'self'`） |
 | `migrations/` | D1 Schema（`0001_init.sql`）；后续变更追加新迁移 |
 | `tests/` | `client/`、`domain/`、`worker/`（`mock-d1.ts` 内存 D1）、`acceptance/` |
 | `e2e/`、`scripts/` | Playwright 用例与本地隔离测试服务器脚本 |
