@@ -1,5 +1,8 @@
 import * as React from 'react';
 import { api, type ChannelDto } from '@/client/api/client';
+import Eye from 'kubai-icons-react/line/icons/eye';
+import EyeOff from 'kubai-icons-react/line/icons/eye-off';
+import { KubaiLine } from '@/client/components/AppIcons';
 import { ChannelIcon } from '@/client/components/ChannelIcon';
 import { Modal } from '@/client/components/Modal';
 import { useT, type MessageKey } from '@/client/i18n';
@@ -256,20 +259,6 @@ const CAN_MASK_WITH_TEXT_SECURITY =
   typeof CSS !== 'undefined' &&
   typeof CSS.supports === 'function' &&
   CSS.supports('-webkit-text-security', 'disc');
-
-const EYE_ICON = (
-  <svg className="icon icon--sm" viewBox="0 0 24 24" aria-hidden="true">
-    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
-    <circle cx="12" cy="12" r="3" />
-  </svg>
-);
-const EYE_OFF_ICON = (
-  <svg className="icon icon--sm" viewBox="0 0 24 24" aria-hidden="true">
-    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
-    <circle cx="12" cy="12" r="3" />
-    <path d="m3 3 18 18" />
-  </svg>
-);
 
 export interface ChannelSheetProps {
   channel: ChannelDto | null;
@@ -638,7 +627,7 @@ export function ChannelSheet({ channel, open, onOpenChange, onSaved }: ChannelSh
                           disabled={isCleared || busy}
                           onClick={() => toggleRevealSecret(field.key)}
                         >
-                          {secretRevealed ? EYE_OFF_ICON : EYE_ICON}
+                          <KubaiLine icon={secretRevealed ? EyeOff : Eye} size={16} />
                         </button>
                       )}
                     </InputGroup>

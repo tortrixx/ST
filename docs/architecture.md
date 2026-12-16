@@ -15,13 +15,13 @@ flowchart LR
 
 ## 界面加载与状态
 
-总览随入口加载，分析、设置和订阅弹窗按需加载。所有视图共用一份样式表。工作区刷新后只接收最后一次请求的结果，退出时使未完成的刷新失效。总览的快捷续订按订阅 ID 记录进行中的请求，切换视图不会重置，退出会话时清空。黑白灰用于导航与操作，状态色始终配合文字。邮件依据提醒规则键选择单条提醒标题，主题行可独立变化。
+总览随入口加载，分析、日志、设置和订阅弹窗按需加载。所有视图共用一份样式表。工作区刷新后只接收最后一次请求的结果，退出时使未完成的刷新失效。总览的快捷续订按订阅 ID 记录进行中的请求，切换视图不会重置，退出会话时清空。黑白灰用于导航与操作，状态色始终配合文字。线性动态图标从按需引入的单图标模块加载，颜色跟随 `currentColor`，并在 `prefers-reduced-motion: reduce` 下停用过渡动画。邮件依据提醒规则键选择单条提醒标题，主题行可独立变化。
 
 ## 技术栈
 
 | 层 | 选型 |
 |---|---|
-| 前端 | React 19、TypeScript、Vite 6；FabricKit 本地组件与 `--fabric-*` 黑白令牌（无 Tailwind）；自研中英 i18n |
+| 前端 | React 19、TypeScript、Vite 6；FabricKit 本地组件与 `--fabric-*` 黑白令牌（无 Tailwind）；`kubai-icons-react` 线性动态图标（MIT，按需单图标导入）；自研中英 i18n |
 | API | Hono 4 on Cloudflare Workers（TypeScript） |
 | 存储 | Cloudflare D1 + Wrangler SQL 迁移（`migrations/`） |
 | 定时任务 | Workers Cron `0 * * * *`（每小时） |

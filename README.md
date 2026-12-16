@@ -105,6 +105,6 @@ npm run dev         # http://localhost:5173
 
 ## 致谢与许可
 
-SubsTracker 基于 [wangwangit/SubsTracker](https://github.com/wangwangit/SubsTracker)（MIT，Copyright © 2025 一只会飞的旺旺）重新设计与实现；界面令牌与组件思路来自 [FabricKit](https://fabrickit.org/docs)。
+SubsTracker 基于 [wangwangit/SubsTracker](https://github.com/wangwangit/SubsTracker)（MIT，Copyright © 2025 一只会飞的旺旺）重新设计与实现；界面令牌与组件思路来自 [FabricKit](https://fabrickit.org/docs)；动态线性图标来自 [Kubai Icons](https://icons.kubai.design/)（MIT）。
 
 本项目以 [MIT License](LICENSE) 发布，Copyright © 2026 SubsTracker contributors。README 截图中的订阅、金额与账号均为演示数据。

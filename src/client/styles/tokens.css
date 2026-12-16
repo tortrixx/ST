@@ -50,6 +50,7 @@
   --fabric-weave: 0.72;
   --fabric-fold-shade: 0.62;
   --fabric-icon-bg: 30;
+  --kl-bg: var(--fabric-surface);
   --fabric-ring: inset 0 0 0 2px var(--fabric-focus-color);
   --fabric-focus: 2px solid var(--fabric-focus-color);
   --fabric-focus-color: var(--fabric-primary);
@@ -123,6 +124,7 @@
   --fabric-weave: 0.48;
   --fabric-fold-shade: 0.2;
   --fabric-icon-bg: 255;
+  --kl-bg: var(--fabric-surface);
   --fabric-ring: inset 0 0 0 2px var(--fabric-focus-color);
   --fabric-focus: 2px solid var(--fabric-focus-color);
   --fabric-focus-color: var(--fabric-primary);
@@ -176,6 +178,34 @@
 :where(.fui) .icon--sm {
   width: 16px;
   height: 16px;
+}
+
+:where(.fui) .st-kicon {
+  display: block;
+  flex: none;
+  color: inherit;
+}
+
+.fui-btn .st-kicon {
+  width: 15px;
+  height: 15px;
+}
+
+.fui-btn--lg .st-kicon {
+  width: 16px;
+  height: 16px;
+}
+
+.input > .st-kicon {
+  width: 16px;
+  height: 16px;
+  color: var(--fabric-text-dim);
+}
+
+.cal__label > .st-kicon {
+  width: 16px;
+  height: 16px;
+  color: var(--fabric-icon);
 }
 
 :where(.fui) .cloth {
@@ -635,7 +665,8 @@ body {
   outline-offset: 2px;
 }
 
-.st-nav__icon.icon {
+.st-nav__icon.icon,
+.st-nav__btn .st-kicon {
   color: inherit;
   width: 17px;
   height: 17px;
@@ -718,10 +749,17 @@ body {
   box-shadow: var(--fabric-ring);
 }
 
-.st-cmd-btn .icon {
+.st-cmd-btn .icon,
+.st-cmd-btn .st-kicon {
   width: 15px;
   height: 15px;
   flex: none;
+  color: var(--fabric-text-dim);
+  transition: color 140ms var(--fabric-ease-out);
+}
+
+.st-cmd-btn:hover .st-kicon {
+  color: var(--fabric-text);
 }
 
 .st-cmd-btn__keys {
@@ -763,7 +801,8 @@ body {
   box-shadow: var(--fabric-ring);
 }
 
-.st-icon-btn .icon {
+.st-icon-btn .icon,
+.st-icon-btn .st-kicon {
   width: 17px;
   height: 17px;
 }
@@ -796,7 +835,8 @@ body {
   opacity: 0.4;
   cursor: not-allowed;
 }
-.st-secret-toggle .icon {
+.st-secret-toggle .icon,
+.st-secret-toggle .st-kicon {
   width: 16px;
   height: 16px;
 }
@@ -1360,6 +1400,10 @@ body {
   color: var(--fabric-primary);
 }
 
+.st-log-empty .st-kicon {
+  --kl-bg: var(--fabric-card);
+}
+
 /* Simple Log Table */
 .st-log-table-wrap {
   width: 100%;
@@ -1856,7 +1900,8 @@ dialog.st-modal[open] {
     -webkit-tap-highlight-color: transparent;
     position: relative;
   }
-  .st-mobile-nav__btn .icon {
+  .st-mobile-nav__btn .icon,
+  .st-mobile-nav__btn .st-kicon {
     width: 20px;
     height: 20px;
   }

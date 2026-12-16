@@ -1,6 +1,10 @@
 import { expiryState } from '@/domain/expiry';
 import * as React from 'react';
 import type { DashboardDto, SubscriptionDto } from '@/client/api/client';
+import Plus from 'kubai-icons-react/line/icons/plus';
+import RotateCw from 'kubai-icons-react/line/icons/rotate-cw';
+import Search from 'kubai-icons-react/line/icons/search';
+import { KubaiLine } from '@/client/components/AppIcons';
 import {
   escapeHtml,
   formatCategoryLabel,
@@ -30,9 +34,6 @@ export interface OverviewPageProps {
   onQuickRenew: (id: string) => Promise<void>;
   renewingIds: ReadonlySet<string>;
 }
-
-const PLUS_PATH = 'M12 5v14M5 12h14';
-const REFRESH_PATH = 'M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6';
 
 export function OverviewPage({
   dashboard,
@@ -230,9 +231,7 @@ export function OverviewPage({
             onClick={() => void onRefresh()}
             disabled={loading}
           >
-            <svg className="icon icon--sm" viewBox="0 0 24 24" aria-hidden="true">
-              <path d={REFRESH_PATH} />
-            </svg>
+            <KubaiLine icon={RotateCw} size={15} />
             {loading ? t('common.refreshing') : t('common.refresh')}
           </Button>
           <Button
@@ -241,9 +240,7 @@ export function OverviewPage({
             onClick={onCreateNew}
             data-testid="new-subscription-btn"
           >
-            <svg className="icon icon--sm" viewBox="0 0 24 24" aria-hidden="true">
-              <path d={PLUS_PATH} />
-            </svg>
+            <KubaiLine icon={Plus} size={16} />
             {t('actions.newSubscription')}
           </Button>
         </div>
@@ -409,10 +406,7 @@ export function OverviewPage({
                   />
                 </div>
                 <InputGroup className="st-search-box">
-                  <svg className="icon icon--sm" viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M17 17L21 21" />
-                    <path d="M19 11C19 6.58172 15.4183 3 11 3C6.58172 3 3 6.58172 3 11C3 15.4183 6.58172 19 11 19C15.4183 19 19 15.4183 19 11Z" />
-                  </svg>
+                  <KubaiLine icon={Search} size={16} trigger="parent" />
                   <InputGroupInput
                     type="search"
                     placeholder={t('overview.search.placeholder')}

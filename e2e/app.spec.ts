@@ -909,14 +909,22 @@ test.describe('authenticated app', () => {
     const create = page.getByTestId('new-subscription-btn');
     await expect(html).toHaveAttribute('data-theme', 'dark');
     await expect(currentView).toHaveCSS('color', 'rgb(23, 23, 23)');
+    await expect(currentView.locator('.st-kicon.kubai-line')).toHaveCSS('color', 'rgb(23, 23, 23)');
     await expect(create).toHaveCSS('color', 'rgb(23, 23, 23)');
     await expect(page.getByTestId('theme-toggle')).toHaveCount(0);
     await page.evaluate(() => localStorage.setItem('substracker_theme', 'light'));
     await page.emulateMedia({ colorScheme: 'light' });
     await expect(html).toHaveAttribute('data-theme', 'light');
     await expect(currentView).toHaveCSS('color', 'rgb(255, 255, 255)');
+    await expect(currentView.locator('.st-kicon.kubai-line')).toHaveCSS('color', 'rgb(255, 255, 255)');
     await expect(create).toHaveCSS('color', 'rgb(255, 255, 255)');
     await expect(sectionOf(page).locator('.segmented__option:has(:checked)')).toHaveCSS('mix-blend-mode', 'normal');
+    // Kubai linear icons animate on button hover without CSP issues.
+    const analyticsIcon = nav.locator('[data-view="analytics"] .st-kicon.kubai-line');
+    const restSvg = await analyticsIcon.innerHTML();
+    await nav.locator('[data-view="analytics"]').hover();
+    await expect.poll(async () => (await analyticsIcon.innerHTML()) !== restSvg).toBe(true);
+    await page.mouse.move(0, 0);
     await page.reload();
     await expect(page.getByTestId('new-subscription-btn')).toBeVisible();
     await expect(html).toHaveAttribute('data-theme', 'light');
@@ -981,15 +989,18 @@ test.describe('authenticated app', () => {
     const deliveryPanel = await panelForTab(page, /Delivery Logs \(\d+\)/);
     await expect(deliveryPanel.locator('.tabpanel__body')).toBeVisible();
     await expect(deliveryPanel).toContainText('No notification delivery logs recorded yet.');
+    await expect(deliveryPanel.locator('.st-log-empty .st-kicon.kubai-line')).toBeVisible();
     await schedulerTab.click();
     await expect(schedulerTab).toHaveAttribute('aria-selected', 'true');
     const schedulerPanel = await panelForTab(page, /Scheduler Runs \(\d+\)/);
     await expect(schedulerPanel.locator('.tabpanel__body')).toBeVisible();
     await expect(schedulerPanel).toContainText('No hourly scheduler runs recorded yet.');
+    await expect(schedulerPanel.locator('.st-log-empty .st-kicon.kubai-line')).toBeVisible();
 
     // --- Settings + centered channel dialog ---
     await nav.locator('[data-view="settings"]').click();
     await expect(h1).toHaveText('Settings');
+    await expect(page.getByTestId('export-backup').locator('.st-kicon.kubai-line')).toBeVisible();
     await expect(page.locator('.st-channel-card')).toHaveCount(11);
     for (const title of [
       'General & Preferences',
@@ -1615,7 +1626,9 @@ test.describe('authenticated app', () => {
     await expect(secret).toHaveAttribute('type', 'text');
     await expect(secret).toHaveValue('re_new_secret_value');
     await expect(reveal).toHaveAttribute('aria-label', 'Hide secret');
+    await expect(reveal.locator('.st-kicon.kubai-line')).toBeVisible();
     await reveal.click();
+    await expect(reveal.locator('.st-kicon.kubai-line')).toBeVisible();
     await expect(secret).toHaveClass(/st-secret-input--masked/);
     expect(await secret.evaluate((el) => getComputedStyle(el).getPropertyValue('-webkit-text-security'))).toBe('disc');
 

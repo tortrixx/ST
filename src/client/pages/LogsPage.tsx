@@ -5,6 +5,10 @@ import {
   type SchedulerRunDto,
   type SubscriptionDto,
 } from '@/client/api/client';
+import Inbox from 'kubai-icons-react/line/icons/inbox';
+import RotateCw from 'kubai-icons-react/line/icons/rotate-cw';
+import Timer from 'kubai-icons-react/line/icons/timer';
+import { KubaiLine } from '@/client/components/AppIcons';
 import { t as translate, useT } from '@/client/i18n';
 import { getErrorMessage } from '@/client/lib/errors';
 import { formatIsoShort } from '@/client/lib/format';
@@ -17,8 +21,6 @@ import { toast } from '@/components/fabricui/toast';
 export interface LogsPageProps {
   subscriptions: SubscriptionDto[];
 }
-
-const REFRESH_PATH = 'M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6';
 
 export function LogsPage({ subscriptions }: LogsPageProps) {
   const t = useT();
@@ -113,9 +115,7 @@ export function LogsPage({ subscriptions }: LogsPageProps) {
         </div>
       ) : deliveries.length === 0 ? (
         <p className="st-log-empty">
-          <svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round">
-            <path d="M3 13 7 5h10l4 8v6H3zM3 13h6l1 2h4l1-2h6" />
-          </svg>
+          <KubaiLine icon={Inbox} size={28} variant="line-duo" trigger="hover" />
           {t('logs.deliveries.empty')}
         </p>
       ) : (
@@ -186,9 +186,7 @@ export function LogsPage({ subscriptions }: LogsPageProps) {
         </div>
       ) : runs.length === 0 ? (
         <p className="st-log-empty">
-          <svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round">
-            <circle cx="12" cy="13" r="8" /><path d="M9 2h6M12 5V2m0 11V8" />
-          </svg>
+          <KubaiLine icon={Timer} size={28} variant="line-duo" trigger="hover" />
           {t('logs.runs.empty')}
         </p>
       ) : (
@@ -273,9 +271,7 @@ export function LogsPage({ subscriptions }: LogsPageProps) {
             onClick={refreshActive}
             disabled={activeLoading}
           >
-            <svg className="icon icon--sm" viewBox="0 0 24 24" aria-hidden="true">
-              <path d={REFRESH_PATH} />
-            </svg>
+            <KubaiLine icon={RotateCw} size={15} />
             {activeLoading ? t('common.refreshing') : t('common.refresh')}
           </Button>
         </div>

@@ -4,6 +4,9 @@ import {
   type ChannelDto,
   type SettingsDto,
 } from '@/client/api/client';
+import Download from 'kubai-icons-react/line/icons/download';
+import Upload from 'kubai-icons-react/line/icons/upload';
+import { KubaiLine } from '@/client/components/AppIcons';
 import { ChannelIcon } from '@/client/components/ChannelIcon';
 import { ChannelSheet } from '@/client/components/ChannelSheet';
 import { t as translate, useT, type MessageKey } from '@/client/i18n';
@@ -591,6 +594,7 @@ export function SettingsPage({ onSettingsChanged }: SettingsPageProps) {
                 disabled={exporting}
                 data-testid="export-backup"
               >
+                <KubaiLine icon={Download} size={15} />
                 {exporting ? t('settings.backup.exporting') : t('settings.backup.export')}
               </Button>
             </div>
@@ -670,6 +674,7 @@ export function SettingsPage({ onSettingsChanged }: SettingsPageProps) {
                     disabled={restoring}
                     onClick={() => fileInputRef.current?.click()}
                   >
+                    <KubaiLine icon={Upload} size={15} />
                     {t('settings.backup.chooseFile')}
                   </Button>
                 </div>
