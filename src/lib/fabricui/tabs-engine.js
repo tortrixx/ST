@@ -91,6 +91,10 @@ export class Tabs {
     });
   }
 
+  reposition() {
+    this.#moveIndicator(true);
+  }
+
   #moveIndicator(instant) {
     if (this.tabs[this.i]) this.slide.to(this.tabs[this.i], instant);
   }

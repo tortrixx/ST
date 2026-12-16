@@ -327,7 +327,21 @@ export function OverviewPage({
       </Loadable>
 
       {/* Subscriptions Table */}
-      <section aria-label={t('overview.listLabel')} data-testid="subscriptions-section">
+      <Loadable
+        loading={loading && !dashboard}
+        skeleton={
+          <section className="st-panel" aria-label={t('overview.listLabel')}>
+            <div className="st-form-stack">
+              <Skeleton shape="block" height={38} />
+              <Skeleton shape="block" height={46} />
+              <Skeleton shape="block" height={46} />
+              <Skeleton shape="block" height={46} />
+              <Skeleton shape="block" height={46} />
+            </div>
+          </section>
+        }
+      >
+        <section aria-label={t('overview.listLabel')} data-testid="subscriptions-section">
         <DataTable<SubscriptionDto>
           ref={tableRef}
           rows={filteredRows}
@@ -419,7 +433,8 @@ export function OverviewPage({
             </div>
           }
         />
-      </section>
+        </section>
+      </Loadable>
     </>
   );
 }

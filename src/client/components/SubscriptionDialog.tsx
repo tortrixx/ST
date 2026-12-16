@@ -61,6 +61,7 @@ export interface SubscriptionDialogProps {
   subscriptionId: string | null;
   defaultCurrency: string;
   defaultToday?: YmdString;
+  defaultTimezone?: string;
   existingCategories: string[];
   onSaved: () => Promise<void> | void;
 }
@@ -75,6 +76,7 @@ export function SubscriptionDialog({
   subscriptionId,
   defaultCurrency,
   defaultToday,
+  defaultTimezone,
   existingCategories,
   onSaved,
 }: SubscriptionDialogProps) {
@@ -993,7 +995,7 @@ export function SubscriptionDialog({
                             {t('format.paymentRange', {
                               start: p.periodStart,
                               end: p.periodEnd,
-                              date: formatIsoShort(p.paidAt),
+                              date: formatIsoShort(p.paidAt, defaultTimezone),
                             })}
                             {p.note ? ` · ${p.note}` : ''}
                           </div>

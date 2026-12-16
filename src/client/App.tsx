@@ -525,9 +525,16 @@ export function App() {
               )}
               <React.Suspense fallback={<Skeleton shape="block" height={160} />}>
                 {view === 'analytics' && (
-                  <AnalyticsPage dashboard={dashboard} subscriptions={subscriptions} theme={theme} />
+                  <AnalyticsPage
+                    dashboard={dashboard}
+                    subscriptions={subscriptions}
+                    theme={theme}
+                    loading={dataLoading}
+                  />
                 )}
-                {view === 'logs' && <LogsPage subscriptions={subscriptions} />}
+                {view === 'logs' && (
+                  <LogsPage subscriptions={subscriptions} timezone={dashboard?.timezone} />
+                )}
                 {view === 'settings' && <SettingsPage onSettingsChanged={refreshData} />}
               </React.Suspense>
             </main>
@@ -572,6 +579,7 @@ export function App() {
                   subscriptionId={editingSubId}
                   defaultCurrency={dashboard?.defaultCurrency ?? 'CNY'}
                   defaultToday={dashboard?.today}
+                  defaultTimezone={dashboard?.timezone}
                   existingCategories={existingCategories}
                   onSaved={refreshData}
                 />

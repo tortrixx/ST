@@ -1956,4 +1956,115 @@ test.describe('authenticated app', () => {
     expect(schedulerLayout.wrapScrollWidth).toBeGreaterThan(schedulerLayout.wrapClientWidth);
     expect(schedulerLayout.pageScrollWidth).toBeLessThanOrEqual(schedulerLayout.viewportWidth);
   });
+
+  test('K. Logs fold idle scheduler streaks, humanize deliveries, and Settings recovers from load failure', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await ensureBaseSubscriptions(page);
+    await page.reload();
+    await waitForData(page);
+
+    const idleRuns = Array.from({ length: 25 }, (_, i) => {
+      const dt = new Date(Date.UTC(2026, 11, 16, 13 - i, 0, 0));
+      return {
+        id: `k-idle-${i}`,
+        startedAt: dt.toISOString(),
+        finishedAt: new Date(dt.getTime() + 500).toISOString(),
+        timezone: 'Asia/Shanghai',
+        localHour: ((21 - i) % 24 + 24) % 24,
+        inWindow: i < 13,
+        checkedCount: 2,
+        matchedCount: 0,
+        dedupedCount: 0,
+        sentCount: 0,
+        autoRenewedCount: 0,
+        status: 'ok',
+        reason: '',
+      };
+    });
+    const deliveries = [
+      {
+        id: 'k-del-1',
+        runId: null,
+        subscriptionId: null,
+        ruleKey: 'offset_7',
+        channelId: 'resend',
+        status: 'sent',
+        errorMessage: null,
+        responseExcerpt: '200 OK',
+        createdAt: '2026-12-16T08:00:00.000Z',
+      },
+      {
+        id: 'k-del-2',
+        runId: null,
+        subscriptionId: null,
+        ruleKey: 'overdue',
+        channelId: 'telegram',
+        status: 'failed',
+        errorMessage: 'HTTP 401 Unauthorized',
+        responseExcerpt: null,
+        createdAt: '2026-12-16T07:00:00.000Z',
+      },
+    ];
+
+    await page.route('**/api/logs/deliveries*', (route) =>
+      route.fulfill({ json: { items: [], nextBefore: null, hasMore: false } }),
+    );
+    await page.route('**/api/logs/scheduler*', (route) =>
+      route.fulfill({ json: { items: idleRuns, nextBefore: null, hasMore: false } }),
+    );
+
+    const nav = page.locator('.st-nav');
+    await nav.locator('[data-view="logs"]').click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Activity Logs');
+    const emptyBody = page.locator('.tabpanel[data-visible] .tabpanel__body');
+    await expect(emptyBody).toContainText('No notification delivery logs recorded yet.');
+    // Hidden scheduler tab (25 runs) must not inflate the compact empty delivery panel.
+    const emptyHeight = await emptyBody.evaluate((el) => el.getBoundingClientRect().height);
+    expect(emptyHeight).toBeLessThan(260);
+
+    const schedulerTab = page.getByRole('tab', { name: /Scheduler Runs \(25\)/ });
+    await schedulerTab.click();
+    await expect(schedulerTab).toHaveAttribute('aria-selected', 'true');
+    const runRows = page.locator('.tabpanel[data-visible] .st-log-table tbody tr');
+    // Latest run + 1 collapsed group of 24 routine checks.
+    await expect(runRows).toHaveCount(2);
+    await expect(page.locator('.tabpanel[data-visible]')).toContainText('24 routine checks with no triggers');
+    await page.locator('.st-log-expand-btn').click();
+    await expect(runRows).toHaveCount(26);
+    await page.locator('.st-log-expand-btn').click();
+    await expect(runRows).toHaveCount(2);
+
+    // Populated Delivery Logs: readable channels, humanized rules, and failure filter.
+    await page.unroute('**/api/logs/deliveries*');
+    await page.route('**/api/logs/deliveries*', (route) =>
+      route.fulfill({ json: { items: deliveries, nextBefore: null, hasMore: false } }),
+    );
+    await page.getByRole('tab', { name: /Delivery Logs/ }).click();
+    await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+    const deliveryRows = page.locator('.tabpanel[data-visible] .st-log-table tbody tr');
+    await expect(deliveryRows).toHaveCount(2);
+    await expect(deliveryRows.nth(0)).toContainText('7d before due');
+    await expect(deliveryRows.nth(0)).toContainText('Resend Email');
+    await expect(deliveryRows.nth(1)).toContainText('Overdue repeat');
+    await expect(deliveryRows.nth(1)).toContainText('Telegram Bot');
+
+    await page.getByRole('button', { name: 'Failed (1)' }).click();
+    await expect(deliveryRows).toHaveCount(1);
+    await expect(deliveryRows.first()).toContainText('HTTP 401 Unauthorized');
+    await page.getByRole('button', { name: 'All', exact: true }).click();
+    await expect(deliveryRows).toHaveCount(2);
+
+    // Settings load failure renders an error alert with Retry instead of a blank broken form.
+    await page.route(
+      '**/api/settings',
+      (route) => route.fulfill({ status: 503, json: { error: 'Settings temporarily unavailable' } }),
+      { times: 1 },
+    );
+    await nav.locator('[data-view="settings"]').click();
+    await expect(page.locator('main [role="alert"]')).toContainText('Settings temporarily unavailable');
+    await page.locator('main').getByRole('button', { name: 'Retry' }).click();
+    await expect(page.getByTestId('export-backup')).toBeVisible();
+  });
 });

@@ -187,16 +187,24 @@ export function todayLocalYmd(): YmdString {
   return formatYmd(now.getFullYear(), now.getMonth() + 1, now.getDate());
 }
 
-export function formatIsoShort(iso: string | null | undefined): string {
+export function formatIsoShort(iso: string | null | undefined, timeZone?: string): string {
   if (!iso) return '—';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString(intlLocale(), {
+  const opts: Intl.DateTimeFormatOptions = {
     month: 'short',
     day: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
-  });
+  };
+  if (timeZone) {
+    try {
+      return d.toLocaleString(intlLocale(), { ...opts, timeZone });
+    } catch {
+      // Fall back to browser default timezone when an invalid IANA zone is stored.
+    }
+  }
+  return d.toLocaleString(intlLocale(), opts);
 }
 
 /** Short date used by the subscription table and payment history. */

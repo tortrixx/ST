@@ -85,6 +85,7 @@
 /* ---------- Panels: stacked in one cell, so the card is as tall as the tallest ---------- */
 .tabs__card:where(.fui-tabs, .fui-tabs *) { display: grid; width: 100%; }
 .tabpanel:where(.fui-tabs, .fui-tabs *) { grid-area: 1 / 1; min-width: 0; position: relative; display: flex; flex-direction: column; }
+.tabpanel:not([data-visible]):where(.fui-tabs, .fui-tabs *) { display: none; }
 .tabpanel__body:where(.fui-tabs, .fui-tabs *) {
   position: relative;
   z-index: 1;
