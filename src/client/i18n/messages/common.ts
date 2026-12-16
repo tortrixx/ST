@@ -1,7 +1,6 @@
 export const en = {
   // App shell & document
   'app.title': 'SubsTracker — Subscription & Renewal Console',
-  'app.brandMark': 'ST',
   'app.skipToContent': 'Skip to main content',
   'app.primaryNav': 'Primary navigation',
   'app.mobileNav': 'Primary navigation',
@@ -122,7 +121,6 @@ export const en = {
 
 export const zh: Record<keyof typeof en, string> = {
   'app.title': 'SubsTracker — 订阅追踪与到期提醒',
-  'app.brandMark': 'ST',
   'app.skipToContent': '跳到主要内容',
   'app.primaryNav': '主导航',
   'app.mobileNav': '底部导航',

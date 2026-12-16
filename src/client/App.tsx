@@ -13,6 +13,7 @@ import LogOut from 'kubai-icons-react/line/icons/log-out';
 import Search from 'kubai-icons-react/line/icons/search';
 import Settings from 'kubai-icons-react/line/icons/settings';
 import { KubaiLine } from '@/client/components/AppIcons';
+import { BrandMark } from '@/client/components/BrandMark';
 import { LanguageSwitch } from '@/client/components/LanguageSwitch';
 import { formatCategoryLabel } from '@/client/lib/format';
 import { useSystemTheme } from '@/client/lib/theme';
@@ -406,7 +407,9 @@ export function App() {
             <div className="st-auth-card" role="alert">
               <div className="st-auth-card__head">
                 <div className="st-brand">
-                  <span className="st-brand__mark" aria-hidden="true">ST</span>
+                  <span className="st-brand__mark" aria-hidden="true">
+                    <BrandMark />
+                  </span>
                   <span className="st-brand__title">SubsTracker</span>
                 </div>
                 <LanguageSwitch />
@@ -445,7 +448,7 @@ export function App() {
                     aria-label={`SubsTracker — ${t('nav.overviewHint')}`}
                   >
                     <span className="st-brand__mark" aria-hidden="true">
-                      ST
+                      <BrandMark />
                     </span>
                     <span className="st-brand__title">SubsTracker</span>
                   </button>

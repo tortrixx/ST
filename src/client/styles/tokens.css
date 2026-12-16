@@ -606,9 +606,25 @@ body {
   color: var(--fabric-on-primary);
   display: grid;
   place-items: center;
-  font-size: 12.5px;
-  font-weight: 700;
-  letter-spacing: -0.04em;
+  flex: none;
+  transition: transform 160ms ease;
+}
+
+.st-brand__svg {
+  display: block;
+}
+
+button.st-brand:hover .st-brand__mark {
+  transform: scale(1.04);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .st-brand__mark {
+    transition: none;
+  }
+  button.st-brand:hover .st-brand__mark {
+    transform: none;
+  }
 }
 
 .st-brand__title {

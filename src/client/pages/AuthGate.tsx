@@ -1,5 +1,6 @@
 import * as React from 'react';
 import { api, type AuthSession } from '@/client/api/client';
+import { BrandMark } from '@/client/components/BrandMark';
 import { LanguageSwitch } from '@/client/components/LanguageSwitch';
 import { useT, type MessageKey } from '@/client/i18n';
 import { getErrorMessage } from '@/client/lib/errors';
@@ -104,7 +105,9 @@ export function AuthGate({ session, onAuthenticated }: AuthGateProps) {
       <div className="st-auth-card">
         <div className="st-auth-card__head">
           <div className="st-brand">
-            <span className="st-brand__mark" aria-hidden="true">ST</span>
+            <span className="st-brand__mark" aria-hidden="true">
+              <BrandMark />
+            </span>
             <span className="st-brand__title">SubsTracker</span>
           </div>
           <LanguageSwitch />
