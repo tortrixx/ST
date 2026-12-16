@@ -34,7 +34,7 @@
 .fui-btn--sm { --h: 28px; padding: 0 10px; font-size: 12.5px; }
 .fui-btn--sm:active { transform: scale(0.96); }
 
-.fui-btn--primary { background: var(--fabric-text); color: var(--fabric-page); }
+.fui-btn--primary { background: var(--fabric-primary); color: var(--fabric-on-primary); }
 .fui-btn--ghost { background: var(--fabric-surface); box-shadow: var(--fabric-edge); color: var(--fabric-text-mid); font-weight: 400; }
 .fui-btn--soft { background: var(--fabric-raised); color: var(--fabric-text); font-weight: 400; }
 .fui-btn--danger { background: rgb(var(--fabric-danger-rgb) / 0.14); color: var(--fabric-danger); }

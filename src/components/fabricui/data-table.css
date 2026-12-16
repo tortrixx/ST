@@ -153,7 +153,7 @@ th[aria-sort="descending"] .dt__sort .icon:where(.fui-data-table, .fui-data-tabl
   transition: color 150ms ease-out, background-color 150ms ease-out;
 }
 .dt__step .icon:where(.fui-data-table, .fui-data-table *) { width: 15px; height: 15px; color: inherit; }
-.dt__page[aria-current="page"]:where(.fui-data-table, .fui-data-table *) { color: var(--fabric-page); }
+.dt__page[aria-current="page"]:where(.fui-data-table, .fui-data-table *) { color: var(--fabric-on-selected); }
 .dt__step:disabled:where(.fui-data-table, .fui-data-table *) { opacity: 0.35; cursor: default; }
 .dt__page:focus-visible:where(.fui-data-table, .fui-data-table *), .dt__step:focus-visible:where(.fui-data-table, .fui-data-table *) { box-shadow: var(--fabric-ring); }
 /* the current page's highlight: one pill, sliding like a drop (goo-slide.js) */
@@ -163,7 +163,7 @@ th[aria-sort="descending"] .dt__sort .icon:where(.fui-data-table, .fui-data-tabl
   top: 0;
   height: 28px;
   border-radius: calc(28px * var(--fabric-roundness));
-  background: var(--fabric-text);
+  background: var(--fabric-selected);
   pointer-events: none;
 }
 

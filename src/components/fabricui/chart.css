@@ -31,7 +31,7 @@
 /* legend: a short colour key per series; the names stay in text colours */
 .ch-legend:where(.fui-chart, .fui-chart *) { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 12px 0 0; padding: 0; list-style: none; font-size: 12px; color: var(--fabric-text-mid); }
 .ch-legend li:where(.fui-chart, .fui-chart *) { display: flex; align-items: center; gap: 6px; }
-.ch-legend i:where(.fui-chart, .fui-chart *) { flex: none; width: 4px; height: 12px; border-radius: 2px; }
+.ch-legend i:where(.fui-chart, .fui-chart *) { flex: none; width: 20px; border-top-width: 2px; }
 
 /* range: a small segmented control, the pill slides (plain motion) */
 .ch-range:where(.fui-chart, .fui-chart *) { position: relative; display: inline-flex; padding: 3px; background: var(--fabric-surface); border-radius: calc(34px * var(--fabric-roundness)); box-shadow: var(--fabric-edge); }   /* the Segmented control, compact */
@@ -49,7 +49,7 @@
   cursor: pointer;
   transition: color 150ms ease-out;
 }
-.ch-range button[aria-pressed="true"]:where(.fui-chart, .fui-chart *) { color: var(--fabric-page); }
+.ch-range button[aria-pressed="true"]:where(.fui-chart, .fui-chart *) { color: var(--fabric-on-selected); }
 .ch-range button:focus-visible:where(.fui-chart, .fui-chart *) { outline: var(--fabric-focus); outline-offset: -2px; border-radius: 11px; }
 .ch-range__pill:where(.fui-chart, .fui-chart *) {   /* moved by goo-slide.js, like the Segmented pill */
   position: absolute;
@@ -57,7 +57,7 @@
   top: 3px;
   bottom: 3px;
   border-radius: calc(28px * var(--fabric-roundness));
-  background: var(--fabric-text);
+  background: var(--fabric-selected);
   pointer-events: none;
 }
 @media (hover: hover) and (pointer: fine) {
@@ -177,11 +177,3 @@
 /* light: the hover cards are white cards */
 [data-theme="light"] .ch-pop:where(.fui-chart, .fui-chart *),
 [data-theme="light"] .ch-tip:where(.fui-chart, .fui-chart *) { background: var(--fabric-card); box-shadow: var(--fabric-edge); }
-
-/* light: the labels invert against whatever is under them
-   (dark on the track, light on the pill), so one never vanishes as the pill slides under it */
-[data-theme="light"] .ch-range button:where(.fui-chart, .fui-chart *) { color: #fff; mix-blend-mode: difference; opacity: 0.5; transition: opacity 150ms ease-out; }
-[data-theme="light"] .ch-range button[aria-pressed="true"]:where(.fui-chart, .fui-chart *) { color: #fff; opacity: 1; }
-@media (hover: hover) and (pointer: fine) {
-  [data-theme="light"] .ch-range button:not([aria-pressed="true"]):hover:where(.fui-chart, .fui-chart *) { color: #fff; opacity: 0.85; }
-}

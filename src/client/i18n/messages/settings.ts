@@ -71,10 +71,13 @@ export const en = {
   'settings.backup.restoring': 'Restoring…',
   'settings.backup.mergeRestore': 'Merge & restore',
   'settings.backup.replaceRestore': 'Replace & restore',
+  'settings.backup.allowEmpty': 'This backup has no subscriptions. I understand this will delete all subscriptions and payments.',
+  'settings.toast.backupTooLarge': 'Backup exceeds the 10 MiB limit.',
   'settings.backup.confirmTitle': 'Replace all existing data?',
   'settings.backup.confirmDescBefore':
     'This will atomically clear existing subscriptions, payment records, and channel settings before importing ',
   'settings.backup.confirmDescAfter': '.',
+  'settings.backup.count': ' Subscriptions to import: {count}. Channel secrets absent from this file will be lost.',
   'settings.backup.replaceConfirm': 'Replace all',
 
   // Validation
@@ -180,10 +183,13 @@ export const zh: Record<keyof typeof en, string> = {
   'settings.backup.restoring': '恢复中…',
   'settings.backup.mergeRestore': '合并并恢复',
   'settings.backup.replaceRestore': '替换并恢复',
+  'settings.backup.allowEmpty': '此备份没有订阅。我确认将删除所有现有订阅和付款记录。',
+  'settings.toast.backupTooLarge': '备份文件超过 10 MiB 限制。',
   'settings.backup.confirmTitle': '替换所有现有数据？',
   'settings.backup.confirmDescBefore':
     '将原子清空现有的订阅、付款记录和渠道设置，然后导入 ',
   'settings.backup.confirmDescAfter': '。',
+  'settings.backup.count': '将导入 {count} 条订阅。文件中未包含的渠道密钥会丢失。',
   'settings.backup.replaceConfirm': '全部替换',
 
   'settings.error.usernameRequired': '管理员用户名不能为空。',

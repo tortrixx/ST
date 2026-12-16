@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import {
+  EXPIRY_WINDOW_DAYS,
   computeActualSpentInTimezone,
   computeMrrAndArr,
   normalizeToMonthly,
@@ -59,7 +60,7 @@ dashboardRoutes.get('/', async (c) => {
       if (dto.daysRemaining < 0) {
         overdue += 1;
       } else {
-        if (dto.daysRemaining <= 7) {
+        if (dto.daysRemaining <= EXPIRY_WINDOW_DAYS) {
           upcoming7Days.push(dto);
         }
         if (dto.daysRemaining <= 30) {

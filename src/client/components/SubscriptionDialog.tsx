@@ -1,3 +1,4 @@
+import { expiryState } from '@/domain/expiry';
 import * as React from 'react';
 import { api, type SubscriptionDto } from '@/client/api/client';
 import { Modal } from '@/client/components/Modal';
@@ -83,7 +84,8 @@ export function SubscriptionDialog({
   const today = defaultToday || todayLocalYmd();
   const nameRef = React.useRef<HTMLInputElement>(null);
 
-  const [loading, setLoading] = React.useState(false);
+  const [loading, setLoading] = React.useState(!isNew);
+  const [retry, retryLoad] = React.useReducer(n => n + 1, 0);
   const [saving, setSaving] = React.useState(false);
   const [acting, setActing] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
@@ -113,6 +115,9 @@ export function SubscriptionDialog({
 
   // Loaded edit metadata + payment history
   const [loadedSub, setLoadedSub] = React.useState<SubscriptionDto | null>(null);
+  const detailMissing = !isNew && loadedSub?.id !== subscriptionId;
+  const busy = saving || acting;
+  const canSave = !busy && !loading && !detailMissing;
   const [payments, setPayments] = React.useState<PaymentRecord[]>([]);
 
   const notesCountId = React.useId();
@@ -138,7 +143,8 @@ export function SubscriptionDialog({
       .sort((a, b) => a.label.localeCompare(b.label, locale === 'zh' ? 'zh-CN' : 'en-US'));
   }, [existingCategories, category, locale]);
 
-  const resetForNew = React.useCallback(() => {
+  // New defaults apply on the next open. A refresh across midnight must preserve the draft.
+  const resetForNew = React.useEffectEvent(() => {
     setError(null);
     setFieldErrors({});
     setPendingRemovePaymentId(null);
@@ -161,7 +167,7 @@ export function SubscriptionDialog({
     setOverdueRepeatStr('');
     setStartDate(null);
     setNotes('');
-  }, [defaultCurrency, defaultToday]);
+  });
 
   const hydrateFromSub = React.useCallback((sub: SubscriptionDto, paymentRows: PaymentRecord[]) => {
     setLoadedSub(sub);
@@ -188,8 +194,14 @@ export function SubscriptionDialog({
   }, []);
 
   React.useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setLoading(false);
+      setLoadedSub(null);
+      setError(null);
+      return;
+    }
     if (subscriptionId === null) {
+      setLoading(false);
       resetForNew();
       return;
     }
@@ -217,7 +229,7 @@ export function SubscriptionDialog({
     return () => {
       cancelled = true;
     };
-  }, [open, subscriptionId, resetForNew, hydrateFromSub]);
+  }, [open, subscriptionId, retry, hydrateFromSub]);
 
   function handlePresetChange(val: string) {
     const p = val as CyclePreset;
@@ -384,8 +396,10 @@ export function SubscriptionDialog({
       toast.success(t('sub.toast.renewed'), {
         description: t('sub.toast.renewedDesc', { date: res.subscription.nextBillingDate }),
       });
-      const detail = await api.getSubscription(subscriptionId);
-      hydrateFromSub(detail.subscription, detail.payments);
+      // Apply the committed renewal without reloading (or discarding) the draft.
+      setLoadedSub(res.subscription);
+      setNextBillingDate(res.subscription.nextBillingDate);
+      setPayments(prev => [res.payment, ...prev]);
       await onSaved();
     } catch (err) {
       toast.error(t('sub.toast.renewFailed'), {
@@ -400,10 +414,9 @@ export function SubscriptionDialog({
     if (!subscriptionId) return;
     setActing(true);
     try {
-      await api.acknowledgeOverdue(subscriptionId);
+      const res = await api.acknowledgeOverdue(subscriptionId);
       toast.info(t('sub.toast.acked'));
-      const detail = await api.getSubscription(subscriptionId);
-      hydrateFromSub(detail.subscription, detail.payments);
+      setLoadedSub(res.subscription);
       await onSaved();
     } catch (err) {
       toast.error(t('sub.toast.actionFailed'), {
@@ -453,6 +466,7 @@ export function SubscriptionDialog({
 
   async function handleDeletePayment(paymentId: string) {
     if (!subscriptionId) return;
+    setActing(true);
     try {
       await api.deletePayment(subscriptionId, paymentId);
       setPayments((prev) => prev.filter((p) => p.id !== paymentId));
@@ -465,11 +479,14 @@ export function SubscriptionDialog({
       toast.error(t('sub.toast.deleteFailed'), {
         description: getErrorMessage(err, 'sub.toast.unableDeletePayment'),
       });
+    } finally {
+      setActing(false);
     }
   }
 
   async function handleDeleteSubscription() {
     if (!subscriptionId) return;
+    setActing(true);
     try {
       await api.deleteSubscription(subscriptionId);
       toast.success(t('sub.toast.deleted'));
@@ -479,6 +496,8 @@ export function SubscriptionDialog({
       toast.error(t('sub.toast.deleteFailed'), {
         description: getErrorMessage(err, 'sub.toast.unableDelete'),
       });
+    } finally {
+      setActing(false);
     }
   }
 
@@ -519,24 +538,24 @@ export function SubscriptionDialog({
       className="st-sub-modal"
       bodyClassName="st-sub-modal__body"
       closeLabel={t('sub.closeLabel')}
-      dismissible={!saving}
+      dismissible={!busy}
       initialFocusRef={nameRef}
       onSubmit={() => {
-        if (!saving && !loading) void handleSave();
+        if (canSave) void handleSave();
       }}
       footerLeading={<span className="st-modal__hint">{t('sub.keyboardHint')}</span>}
       footer={
         <>
-          <Button variant="ghost" onClick={() => onOpenChange(false)} disabled={saving}>
+          <Button variant="ghost" onClick={() => onOpenChange(false)} disabled={busy}>
             {t('sub.action.cancel')}
           </Button>
-          <Button variant="primary" type="submit" disabled={saving || loading}>
+          <Button variant="primary" type="submit" disabled={!canSave}>
             {saving ? t('sub.action.saving') : isNew ? t('sub.action.create') : t('sub.action.save')}
           </Button>
         </>
       }
     >
-      {loading ? (
+      {loading || (detailMissing && !error) ? (
         <div className="st-form-stack">
           <Skeleton shape="line" width="45%" />
           <Skeleton shape="block" height={36} />
@@ -544,42 +563,43 @@ export function SubscriptionDialog({
           <Skeleton shape="block" height={36} />
           <Skeleton shape="block" height={96} />
         </div>
+      ) : detailMissing ? (
+        <div className="st-form-stack">
+          <div className="st-form-error" role="alert">{error ?? t('sub.toast.loadFailed')}</div>
+          <Button variant="ghost" onClick={retryLoad}>{t('session.retry')}</Button>
+        </div>
       ) : (
-        <div className="st-sub-dialog">
+        <div className="st-sub-dialog" inert={busy}>
           {!isNew && loadedSub && (
             <div className="st-sub-quickbar">
               <div className="st-sub-quickbar__status">
-                <Badge
-                  size="sm"
-                  variant={loadedSub.status === 'active' ? 'success' : 'default'}
-                  dot
-                >
+                <Badge size="sm">
                   {loadedSub.status === 'active'
                     ? t('sub.status.active')
                     : loadedSub.status === 'paused'
                       ? t('sub.status.paused')
                       : t('sub.status.canceled')}
                 </Badge>
-                <span className="st-sub-quickbar__meta">
-                  {loadedSub.status === 'active'
-                    ? formatDaysRemaining(loadedSub.daysRemaining)
-                    : ''}
-                </span>
+                {loadedSub.status === 'active' && (
+                  <Badge dot data-expiry={expiryState(loadedSub.daysRemaining)}>
+                    {formatDaysRemaining(loadedSub.daysRemaining)}
+                  </Badge>
+                )}
               </div>
               <div className="st-row-actions" style={{ flexWrap: 'wrap' }}>
                 <Button
                   variant="primary"
                   size="sm"
                   onClick={handleQuickRenew}
-                  disabled={acting || loadedSub.status !== 'active'}
+                  disabled={busy || loadedSub.status !== 'active' || nextBillingDate !== loadedSub.nextBillingDate}
                 >
                   {t('sub.action.renew')}
                 </Button>
-                <Button variant="soft" size="sm" onClick={handleTestNotify} disabled={acting}>
+                <Button variant="soft" size="sm" onClick={handleTestNotify} disabled={busy}>
                   {t('sub.action.testNotify')}
                 </Button>
                 {loadedSub.daysRemaining < 0 && !loadedSub.overdueAcknowledgedAt && (
-                  <Button variant="ghost" size="sm" onClick={handleAcknowledge} disabled={acting}>
+                  <Button variant="ghost" size="sm" onClick={handleAcknowledge} disabled={busy}>
                     {t('sub.action.acknowledge')}
                   </Button>
                 )}

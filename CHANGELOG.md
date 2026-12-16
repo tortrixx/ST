@@ -16,10 +16,14 @@
 
 ### Changed
 
+- 明暗主题改用黑白灰，保留到期和反馈状态色。总览、详情与邮件共用七天边界，现金流增加虚线标识。分析、设置和订阅弹窗按需加载，移除仅两处使用的图标依赖。
+- 空订阅备份替换需单独勾选，换文件或模式即失效。修复详情失败后沿用旧草稿、多行同时续订时提前解锁、跨日快速续订丢失编辑、退出后过时响应回写及年初至今月均计算问题。汇率响应按字节限流，异常数据回退缓存。
+- 增加到期分界、现金流、弹窗重试、恢复确认、汇率和邮件回归。当前 Vitest 156 项，Playwright 13 项。
+
 - **亮暗主题改为跟随浏览器**：按 `prefers-color-scheme` 自动选择并监听运行中的变化（无需刷新）；移除顶栏 / 登录页的主题按钮、命令菜单的切主题入口及 `substracker_theme` 手动持久化，`theme-init.js` 在首屏前按媒体查询设置 `data-theme` 并清理旧 key；`theme-color` 按配色方案提供两套 meta。
 - **语言默认简体中文**：首次访问不再读取 `navigator.languages`（即使浏览器是 `en-US` 也显示中文）；显式 `EN / 中文` 切换仍写入 `substracker_locale`，`<html lang>`、标题、日期与图表语言同步更新。
 - **移动端 UI 打磨**：`viewport-fit=cover` + 安全区留白覆盖顶栏、底部导航和全屏弹窗；≤720px 的按钮/输入/选择器/日期触发器放大到 40–44px，输入字号 16px 以免 iOS 自动缩放；通知渠道卡片操作区换行、图表高度收敛、表格卡片操作按钮 40px、底部导航增加当前项指示线；顶栏移除主题按钮后 ≤640px 控件更宽松。
-- **Resend 邮件模板重做（复刻 `tortrixx/SubsTracker` Craft 风格纯白版式）**：采用 `640px` 纯白单栏编辑布局（无灰底外壳与圆角边框卡片，支持 Outlook MSO 96 DPI 兼容与隐藏摘要防重复折叠）；包含 `SubsTracker · 订阅管理` 眉标、标题、导语与顶部细线、状态胶囊（`已过期 N 天` / `今天到期` / `N 天后到期`）、固定顺序明细行（到期日期、金额、农历日期、续订策略、分类、备注）与纯文本回退；`/api/notify` 非结构化消息按普通段落渲染；页脚在 Cron、`/:id/test-notify`、Resend 渠道测试与 `/api/notify` 全链路统一展示 `发送时间` 与 `当前时区`（含 `UTC+0`/DST 格式化及无效值回退）；渠道测试发送「已过期 2 天 / 今天到期 / 3 天后到期」三条示例订阅预览。内联样式改用单引号字体栈（防止截断 `style` 属性），并保持 5 字符 HTML 转义与 `Object.hasOwn` 安全查表。
+- **Resend 邮件模板重做（纯白单栏）**：采用 `640px` 纯白单栏编辑布局（无灰底外壳与圆角边框卡片，支持 Outlook MSO 96 DPI 兼容与隐藏摘要防重复折叠）；包含 `SubsTracker · 订阅管理` 眉标、标题、导语与顶部细线、状态胶囊（`已过期 N 天` / `今天到期` / `N 天后到期`）、并排展示到期日期和金额，随后列出明细（农历日期、续订策略、分类、备注）与纯文本回退；`/api/notify` 非结构化消息按普通段落渲染；页脚在 Cron、`/:id/test-notify`、Resend 渠道测试与 `/api/notify` 全链路统一展示 `发送时间` 与 `当前时区`（含 `UTC+0`/DST 格式化及无效值回退）；渠道测试发送「已过期 2 天 / 今天到期 / 3 天后到期」三条示例订阅预览。内联样式改用单引号字体栈（防止截断 `style` 属性），并保持 5 字符 HTML 转义与 `Object.hasOwn` 安全查表。
 - **Resend 邮件移动端可读性**：`@media only screen and (max-width:680px)` 下将 `640px` 容器切换为 `width:100%` 并收紧内边距为 `24px 20px`，同步适配标题（`22px`）、订阅名（`17px`）、明细标签（`78px` / `13.5px`）、明细值（`15px`）、导语（`15px`）、正文段落（`15.5px`）与页脚（`12.5px`），配合 `word-break:break-word;overflow-wrap:anywhere` 防止窄屏横向溢出。
 - 2026-12-14 首次生产部署：浏览器 OAuth 登录 → 远程 D1 迁移 → 构建 → `wrangler deploy`；部署后立即用 `BOOTSTRAP_ADMIN_PASSWORD` 完成管理员初始化并删除该 secret，管理员凭据不入仓库。
 - 删除 `742389.xyz` 原有冲突 CNAME（指向 `lady.ns.cloudflare.com`，导致 Error 1000），由 Worker 自定义域名记录接管；Zone 开启 Always Use HTTPS，并关闭 Cloudflare Web Analytics 自动注入，避免与 `script-src 'self'` CSP 冲突。

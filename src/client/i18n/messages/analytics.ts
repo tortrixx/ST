@@ -9,6 +9,7 @@ export const en = {
   'analytics.normalizedView': 'Normalized view',
 
   // Cashflow chart
+  'analytics.cashflow.skipped': 'Excluded {count} subscriptions without a usable exchange rate.',
   'analytics.series.cumulative': 'Cumulative due',
   'analytics.series.daily': 'Daily due',
   'analytics.cashflow.title': 'Upcoming {days}-day cashflow schedule',
@@ -47,6 +48,7 @@ export const en = {
 
 export const zh: Record<keyof typeof en, string> = {
   'analytics.title': '分析',
+  'analytics.cashflow.skipped': '有 {count} 个订阅缺少可用汇率，未计入预计到期金额。',
   'analytics.subtitle': '统一折算为 {currency} 后的月度承诺支出与实际付款对比。',
   'analytics.rates': '汇率：{source}',
   'analytics.rates.live': '实时',

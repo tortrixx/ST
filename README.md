@@ -29,7 +29,7 @@
   <img src="docs/assets/overview-zh.png" width="100%" alt="SubsTracker 订阅总览（浅色主题）：到期状态、续费周期、金额与月度支出" />
 </p>
 
-<p align="center"><sub>订阅总览（浅色主题）：到期状态、续费周期与月度支出</sub></p>
+<p align="center"><sub>订阅总览 · 红色表示过期，琥珀色表示今天到期，绿色表示未来七天到期，灰色表示更晚或未启用</sub></p>
 
 <table>
   <tr>
@@ -44,7 +44,7 @@
   </tr>
 </table>
 
-<p align="center"><sub>更多截图：<a href="docs/assets/mobile-zh.png">手机端</a> · <a href="docs/assets/overview-en.png">English</a> · <a href="docs/assets/email-preview.png">邮件模板</a></sub></p>
+<p align="center"><sub>更多截图：<a href="docs/assets/overview-dark.png">深色主题</a> · <a href="docs/assets/mobile-zh.png">手机端</a> · <a href="docs/assets/overview-en.png">English</a> · <a href="docs/assets/email-preview.png">邮件模板</a></sub></p>
 
 ## 核心特性
 

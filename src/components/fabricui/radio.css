@@ -41,7 +41,7 @@
   height: 20px;
   margin: -10px 0 0 -10px;
   border-radius: 50%;
-  background: var(--fabric-text);
+  background: var(--fabric-primary);
   transform: scale(0);
   transition: transform 220ms var(--fabric-ease-in);
 }
@@ -54,7 +54,7 @@
   height: 6px;
   margin: -3px 0 0 -3px;
   border-radius: 50%;
-  background: var(--fabric-page);
+  background: var(--fabric-on-primary);
   transform: scale(0);
   pointer-events: none;
   transition: transform 120ms ease-in;
@@ -133,14 +133,7 @@
 .radio-card > *:where(.fui-radio, .fui-radio *) { position: relative; z-index: 2; }
 .radio-cards > .radio-slide:where(.fui-radio, .fui-radio *) { z-index: 1; --fabric-slide-squash: 0; }
 .radio-card:active:where(.fui-radio, .fui-radio *) { transform: none; }
-/* on the black, the chosen card's words and its radio turn over */
-/* light: the chosen card is black (--fabric-selected), so what's on it turns over */
-[data-theme="light"] .radio-card:has(:checked) .radio-row__name:where(.fui-radio, .fui-radio *),
-[data-theme="light"] .radio-card:has(:checked) .radio-row__meta:where(.fui-radio, .fui-radio *) { color: var(--fabric-on-selected); }
-[data-theme="light"] .radio-card:has(:checked) .radio-row__hint:where(.fui-radio, .fui-radio *) { color: rgb(255 255 255 / 0.6); }
-[data-theme="light"] .radio-card:has(:checked) .radio__ink:where(.fui-radio, .fui-radio *) { background: var(--fabric-page); }
-[data-theme="light"] .radio-card:has(:checked) .radio__dot:where(.fui-radio, .fui-radio *) { background: var(--fabric-text); }
-[data-theme="light"] .radio-card:has(:checked) .radio__ring:where(.fui-radio, .fui-radio *) { box-shadow: none; }
+.radio-card:has(:checked) .radio-row__name:where(.fui-radio, .fui-radio *) { color: var(--fabric-on-selected); }
 
 @media (hover: hover) and (pointer: fine) {
   .radio-row:not(:has(:disabled)):hover .radio__ring:where(.fui-radio, .fui-radio *),

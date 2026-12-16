@@ -1,5 +1,6 @@
+import { expiryState } from '@/domain/expiry';
 import * as React from 'react';
-import { api, type DashboardDto, type SubscriptionDto } from '@/client/api/client';
+import type { DashboardDto, SubscriptionDto } from '@/client/api/client';
 import {
   escapeHtml,
   formatCategoryLabel,
@@ -9,7 +10,6 @@ import {
   formatPolicyLabel,
   formatStatusLabel,
 } from '@/client/lib/format';
-import { getErrorMessage } from '@/client/lib/errors';
 import { useT } from '@/client/i18n';
 import type { SubscriptionStatus } from '@/domain/types';
 import { Badge } from '@/components/fabricui/badge';
@@ -19,7 +19,6 @@ import { InputGroup, InputGroupInput } from '@/components/fabricui/input';
 import { Select } from '@/components/fabricui/select';
 import { Loadable, Skeleton } from '@/components/fabricui/skeleton';
 import { Segmented } from '@/components/fabricui/tabs';
-import { toast } from '@/components/fabricui/toast';
 
 export interface OverviewPageProps {
   dashboard: DashboardDto | null;
@@ -28,6 +27,8 @@ export interface OverviewPageProps {
   onCreateNew: () => void;
   onOpenSubscription: (id: string) => void;
   onRefresh: () => Promise<void>;
+  onQuickRenew: (id: string) => Promise<void>;
+  renewingIds: ReadonlySet<string>;
 }
 
 const PLUS_PATH = 'M12 5v14M5 12h14';
@@ -40,13 +41,14 @@ export function OverviewPage({
   onCreateNew,
   onOpenSubscription,
   onRefresh,
+  onQuickRenew,
+  renewingIds,
 }: OverviewPageProps) {
   const t = useT();
   const tableRef = React.useRef<DataTableHandle>(null);
   const [statusFilter, setStatusFilter] = React.useState<'all' | SubscriptionStatus>('all');
-  const [categoryFilter, setCategoryFilter] = React.useState<string>('all');
+  const [categoryFilter, setCategoryFilter] = React.useState<string>('');
   const [searchQuery, setSearchQuery] = React.useState('');
-  const [renewingId, setRenewingId] = React.useState<string | null>(null);
 
   const categoryOptions = React.useMemo(() => {
     const cats = Array.from(
@@ -58,7 +60,7 @@ export function OverviewPage({
       ),
     );
     return [
-      { value: 'all', label: t('overview.filter.allCategories') },
+      { value: '', label: t('overview.filter.allCategories') },
       ...cats.map((c) => ({ value: c, label: formatCategoryLabel(c) })),
     ];
   }, [subscriptions, t]);
@@ -67,7 +69,7 @@ export function OverviewPage({
   const filteredRows = React.useMemo(() => {
     const rows = subscriptions.filter((sub) => {
       if (statusFilter !== 'all' && sub.status !== statusFilter) return false;
-      if (categoryFilter !== 'all' && sub.category.trim() !== categoryFilter) return false;
+      if (categoryFilter !== '' && sub.category.trim() !== categoryFilter) return false;
       return true;
     });
 
@@ -86,35 +88,12 @@ export function OverviewPage({
   // Never leave the category filter pointing at a category that no longer exists.
   React.useEffect(() => {
     if (
-      categoryFilter !== 'all' &&
+      categoryFilter !== '' &&
       !subscriptions.some((s) => s.category.trim() === categoryFilter)
     ) {
-      setCategoryFilter('all');
+      setCategoryFilter('');
     }
   }, [subscriptions, categoryFilter]);
-
-  const handleQuickRenew = React.useCallback(
-    async (id: string) => {
-      setRenewingId(id);
-      try {
-        const res = await api.renewSubscription(id, {});
-        toast.success(t('overview.toast.renewed'), {
-          description: t('overview.toast.renewedDesc', {
-            name: res.subscription.name,
-            date: res.subscription.nextBillingDate,
-          }),
-        });
-        await onRefresh();
-      } catch (err) {
-        toast.error(t('overview.toast.renewFailed'), {
-          description: getErrorMessage(err, 'overview.toast.unableRenew'),
-        });
-      } finally {
-        setRenewingId(null);
-      }
-    },
-    [onRefresh, t],
-  );
 
   const columns = React.useMemo<DataTableColumn<SubscriptionDto>[]>(
     () => [
@@ -127,7 +106,7 @@ export function OverviewPage({
           const cat = escapeHtml(formatCategoryLabel(r.category));
           const policy = escapeHtml(formatPolicyLabel(r.renewalPolicy));
           return (
-            `<button type="button" class="st-dt-link" data-action="open" data-id="${escapeHtml(r.id)}" aria-label="${escapeHtml(t('overview.table.openHint', { name: r.name }))}">` +
+            `<button type="button" class="st-dt-link" data-action="open" ${renewingIds.has(r.id) ? 'disabled' : ''} data-id="${escapeHtml(r.id)}" aria-label="${escapeHtml(t('overview.table.openHint', { name: r.name }))}">` +
             `${escapeHtml(r.name)}` +
             `</button>` +
             `<span class="st-dt-sub">${cat} · ${policy}</span>`
@@ -151,16 +130,13 @@ export function OverviewPage({
         skeleton: 'badge',
         html: (r) => {
           if (r.status !== 'active') {
-            return `<span class="fui fui-badge badge">${escapeHtml(formatStatusLabel(r.status))}</span>`;
+            return `<span class="fui fui-badge badge" data-expiry="inactive">${escapeHtml(formatStatusLabel(r.status))}</span>`;
           }
-          const isOverdue = r.daysRemaining < 0;
-          const isSoon = r.daysRemaining >= 0 && r.daysRemaining <= 7;
-          const variantClass = isOverdue ? 'badge--danger' : isSoon ? 'badge--solid' : '';
           const label = formatDaysRemaining(r.daysRemaining);
           const rem = r.nextReminderDate
             ? `<span class="st-dt-sub tabular">${escapeHtml(t('overview.table.alert', { date: r.nextReminderDate }))}</span>`
             : '';
-          return `<span class="fui fui-badge badge badge--dot ${variantClass}">${escapeHtml(label)}</span>${rem}`;
+          return `<span class="fui fui-badge badge badge--dot" data-expiry="${expiryState(r.daysRemaining)}">${escapeHtml(label)}</span>${rem}`;
         },
       },
       {
@@ -180,17 +156,17 @@ export function OverviewPage({
         skeleton: 'none',
         html: (r) => {
           const canRenew = r.status === 'active';
-          const busy = renewingId === r.id;
+          const busy = renewingIds.has(r.id);
           return (
             `<span class="st-row-actions">` +
             `<button type="button" class="st-dt-btn" data-action="renew" data-id="${escapeHtml(r.id)}" ${!canRenew || busy ? 'disabled' : ''}>${busy ? escapeHtml(t('overview.table.renewing')) : escapeHtml(t('overview.table.renew'))}</button>` +
-            `<button type="button" class="st-dt-btn st-dt-btn--ghost" data-action="open" data-id="${escapeHtml(r.id)}">${escapeHtml(t('overview.table.edit'))}</button>` +
+            `<button type="button" class="st-dt-btn st-dt-btn--ghost" data-action="open" ${busy ? 'disabled' : ''} data-id="${escapeHtml(r.id)}">${escapeHtml(t('overview.table.edit'))}</button>` +
             `</span>`
           );
         },
       },
     ],
-    [renewingId, t],
+    [renewingIds, t],
   );
 
   const handleTableRender = React.useCallback(
@@ -204,7 +180,7 @@ export function OverviewPage({
           if (action === 'clear-filters') {
             e.stopPropagation();
             setStatusFilter('all');
-            setCategoryFilter('all');
+            setCategoryFilter('');
             setSearchQuery('');
             return;
           }
@@ -212,7 +188,7 @@ export function OverviewPage({
           if (!id) return;
           e.stopPropagation();
           if (action === 'renew') {
-            void handleQuickRenew(id);
+            void onQuickRenew(id);
           } else if (action === 'open') {
             onOpenSubscription(id);
           }
@@ -225,7 +201,7 @@ export function OverviewPage({
         }
       };
     },
-    [handleQuickRenew, onOpenSubscription],
+    [onQuickRenew, onOpenSubscription],
   );
 
   const defaultCur = dashboard?.defaultCurrency ?? 'CNY';
@@ -235,10 +211,6 @@ export function OverviewPage({
     <>
       <div className="st-page-head">
         <div className="st-page-head__main">
-          <div className="st-page-head__eyebrow">
-            <span className="st-page-head__dot" aria-hidden="true" />
-            {t('nav.overview')}
-          </div>
           <h1 className="st-page-head__title">{t('overview.title')}</h1>
           <p className="st-page-head__sub">
             {dashboard
@@ -297,7 +269,7 @@ export function OverviewPage({
             <div className="st-kpi__label">
               <span>{t('overview.kpi.upcoming')}</span>
               {dashboard && dashboard.counts.overdue > 0 && (
-                <Badge variant="danger" size="sm" dot>
+                <Badge data-expiry="overdue" size="sm" dot>
                   {t('overview.kpi.overdueBadge', { count: dashboard.counts.overdue })}
                 </Badge>
               )}
@@ -377,7 +349,7 @@ export function OverviewPage({
             );
           }}
           empty={(q) => {
-            const hasFilters = statusFilter !== 'all' || categoryFilter !== 'all';
+            const hasFilters = statusFilter !== 'all' || categoryFilter !== '';
             if (!q && !hasFilters) {
               return {
                 title: t('overview.empty.title'),

@@ -1086,6 +1086,47 @@ export async function pruneOldLogsAndDedupe(db: D1Database, nowIso: string): Pro
   ]);
 }
 
+// Treat cached and remote values alike. Never replace defaults with unusable
+// values or present an empty upstream result as a successful live refresh.
+function normalizeRates(raw: unknown): Record<string, number> | null {
+  if (!isPlainObject(raw)) return null;
+  const rates = { ...FALLBACK_EXCHANGE_RATES.rates };
+  let accepted = 0;
+  for (const [key, value] of Object.entries(raw)) {
+    if (accepted >= 100) break;
+    const currency = key.toUpperCase();
+    if (!/^[A-Za-z]{3}$/.test(key) || currency === 'CNY') continue;
+    if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+      rates[currency] = value;
+      accepted++;
+    }
+  }
+  return accepted ? rates : null;
+}
+
+async function readRateResponse(res: Response): Promise<unknown> {
+  if (!res.body) return null;
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let remaining = 262_144;
+  let text = '';
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      remaining -= value.byteLength;
+      if (remaining < 0) {
+        await reader.cancel();
+        return null;
+      }
+      text += decoder.decode(value, { stream: true });
+    }
+    return JSON.parse(text + decoder.decode());
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 export async function getExchangeRatesWithCache(
   db: D1Database,
   now = new Date(),
@@ -1097,9 +1138,8 @@ export async function getExchangeRatesWithCache(
   let cachedRates: Record<string, number> | null = null;
   if (cached) {
     try {
-      const parsed = JSON.parse(cached.rates_json) as Record<string, number>;
-      if (parsed && typeof parsed === 'object') {
-        cachedRates = { ...FALLBACK_EXCHANGE_RATES.rates, ...parsed, CNY: 1 };
+      cachedRates = normalizeRates(JSON.parse(cached.rates_json));
+      if (cachedRates) {
         const ageMs = now.getTime() - Date.parse(cached.fetched_at);
         if (Number.isFinite(ageMs) && ageMs >= 0 && ageMs < 86_400_000) {
           return {
@@ -1124,20 +1164,11 @@ export async function getExchangeRatesWithCache(
       headers: { Accept: 'application/json' },
     });
     if (res.status === 200) {
-      const text = await res.text();
-      if (text.length > 262_144) throw new Error('Exchange rate response too large');
-      const json = JSON.parse(text) as { rates?: Record<string, number> };
-      if (json && json.rates && typeof json.rates === 'object' && !Array.isArray(json.rates)) {
-        const merged: Record<string, number> = { ...FALLBACK_EXCHANGE_RATES.rates, CNY: 1 };
-        let accepted = 0;
-        for (const [k, v] of Object.entries(json.rates)) {
-          if (accepted >= 100) break;
-          if (!/^[A-Za-z]{3}$/.test(k)) continue;
-          if (typeof v === 'number' && Number.isFinite(v) && v > 0) {
-            merged[k.toUpperCase()] = v;
-            accepted += 1;
-          }
-        }
+      const json = await readRateResponse(res);
+      const merged = isPlainObject(json) && (json.base === undefined || json.base === 'CNY')
+        ? normalizeRates(json.rates)
+        : null;
+      if (merged) {
         const fetchedAt = now.toISOString();
         await db
           .prepare(

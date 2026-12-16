@@ -126,8 +126,8 @@ export function AnalyticsPage({ dashboard, subscriptions, theme }: AnalyticsPage
   const viewportWidth = useViewportWidth();
   const [horizon, setHorizon] = React.useState<number>(30);
 
-  const primaryHex = theme === 'dark' ? '#e0e0e0' : '#1e1e1e';
-  const secondaryHex = theme === 'dark' ? '#8c8c8c' : '#737373';
+  const primaryHex = theme === 'dark' ? '#f2f2f2' : '#202124';
+  const secondaryHex = theme === 'dark' ? '#a0a0a0' : '#737373';
   const defaultCur = dashboard?.defaultCurrency ?? 'CNY';
 
   const safeConvert = React.useCallback(
@@ -135,7 +135,7 @@ export function AnalyticsPage({ dashboard, subscriptions, theme }: AnalyticsPage
       try {
         return convertCurrency(amount, fromCurrency, defaultCur, dashboard?.exchangeRates);
       } catch {
-        return amount;
+        return null;
       }
     },
     [defaultCur, dashboard?.exchangeRates],
@@ -149,11 +149,16 @@ export function AnalyticsPage({ dashboard, subscriptions, theme }: AnalyticsPage
     const dailyValues: number[] = [];
     const cumulativeValues: number[] = [];
 
+    let skipped = 0;
     const bucketByYmd = new Map<string, number>();
     for (const sub of subscriptions) {
       if (sub.status !== 'active' || sub.amount === null) continue;
       if (sub.daysRemaining < 0 || sub.daysRemaining > horizon) continue;
       const converted = safeConvert(sub.amount, sub.currency);
+      if (converted === null || !Number.isFinite(converted)) {
+        skipped++;
+        continue;
+      }
       bucketByYmd.set(
         sub.nextBillingDate,
         (bucketByYmd.get(sub.nextBillingDate) ?? 0) + converted,
@@ -181,10 +186,11 @@ export function AnalyticsPage({ dashboard, subscriptions, theme }: AnalyticsPage
         name: t('analytics.series.daily'),
         values: dailyValues,
         color: secondaryHex,
+        dashed: true,
       },
     ];
 
-    return { labels, series, totalDue: running };
+    return { labels, series, totalDue: running, skipped };
   }, [dashboard?.today, subscriptions, horizon, safeConvert, primaryHex, secondaryHex, t]);
 
   // Category MRR breakdown
@@ -208,9 +214,10 @@ export function AnalyticsPage({ dashboard, subscriptions, theme }: AnalyticsPage
   const spendChart = React.useMemo(() => {
     const mrr = Math.round((dashboard?.mrrNormalized ?? 0) * 100) / 100;
     const monthActual = Math.round((dashboard?.actualSpentThisMonth ?? 0) * 100) / 100;
+    const monthsElapsed = Number(dashboard?.today.slice(5, 7)) || 1;
     const yearMonthlyAvg =
-      Math.round(((dashboard?.actualSpentThisYear ?? 0) / 12) * 100) / 100;
-    const due30 = Math.round(cashflow.totalDue * 100) / 100;
+      Math.round(((dashboard?.actualSpentThisYear ?? 0) / monthsElapsed) * 100) / 100;
+    const dueInWindow = Math.round(cashflow.totalDue * 100) / 100;
     const ytdLabel =
       viewportWidth <= 400
         ? t('analytics.spend.label.ytdShort')
@@ -223,7 +230,7 @@ export function AnalyticsPage({ dashboard, subscriptions, theme }: AnalyticsPage
         ytdLabel,
         t('analytics.spend.label.nextDays', { days: horizon }),
       ],
-      values: [mrr, monthActual, yearMonthlyAvg, due30],
+      values: [mrr, monthActual, yearMonthlyAvg, dueInWindow],
     };
   }, [dashboard, cashflow.totalDue, horizon, t, viewportWidth]);
 
@@ -242,10 +249,6 @@ export function AnalyticsPage({ dashboard, subscriptions, theme }: AnalyticsPage
     <>
       <div className="st-page-head">
         <div className="st-page-head__main">
-          <div className="st-page-head__eyebrow">
-            <span className="st-page-head__dot" aria-hidden="true" />
-            {t('nav.analytics')}
-          </div>
           <h1 className="st-page-head__title">{t('analytics.title')}</h1>
           <p className="st-page-head__sub">
             {t('analytics.subtitle', { currency: defaultCur })}
@@ -266,12 +269,12 @@ export function AnalyticsPage({ dashboard, subscriptions, theme }: AnalyticsPage
                 {formatMoney(cashflow.totalDue, defaultCur)}{' '}
                 <small>{t('analytics.cashflow.projected', { days: horizon })}</small>
               </ChartFigure>
-              <ChartLegend
-                items={[
-                  { name: t('analytics.series.cumulative'), color: primaryHex },
-                  { name: t('analytics.series.daily'), color: secondaryHex },
-                ]}
-              />
+              <ChartLegend items={cashflow.series} />
+              {cashflow.skipped > 0 && (
+                <p role="status" className="st-panel__sub">
+                  {t('analytics.cashflow.skipped', { count: cashflow.skipped })}
+                </p>
+              )}
             </div>
             <ChartRange
               options={[

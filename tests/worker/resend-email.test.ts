@@ -67,6 +67,15 @@ afterEach(() => {
 });
 
 describe('Resend HTML email template', () => {
+  it.each([
+    [-1, '#B3261E'], [0, '#8A6100'], [1, '#107655'], [7, '#107655'], [8, '#555D67'],
+  ])('renders the expiry colour for %i days', (daysRemaining, ink) => {
+    const html = renderEmailHtml(reminderMessage({ metadata: { ...SUBSCRIPTION, ruleKey: 'offset_1', daysRemaining } }));
+    expect(html.match(/class="email-pill"[^>]+>/)?.[0]).toContain(`color:${ink};`);
+    expect(html).toContain('>订阅到期提醒</p>');
+    expect(html).toContain('style="table-layout:fixed;"');
+  });
+
   it('renders a pure-white editorial reminder with the subscription details', () => {
     const html = renderEmailHtml(reminderMessage());
 
@@ -84,7 +93,7 @@ describe('Resend HTML email template', () => {
     // to terminate that attribute early and silently drop the container width/background.
     const container = html.match(/<table[^>]*class="container"[^>]*>/)?.[0] ?? '';
     const containerStyle = container.match(/\bstyle="([^"]*)"/)?.[1] ?? '';
-    expect(containerStyle).toContain('width:640px');
+    expect(containerStyle).toMatch(/(?:^|;)width:100%;/);
     expect(containerStyle).toContain('max-width:640px');
     expect(containerStyle).toContain('font-family:');
     expect(containerStyle).toContain("'Segoe UI'");
@@ -292,11 +301,19 @@ describe('Resend HTML email template', () => {
     );
     expect(withPrefix).toContain(`>GitHub Copilot 即将到期${pad}</div>`);
 
-    const withoutPrefix = renderEmailHtml(
-      reminderMessage({ title: '[Upcoming] GitHub Copilot' }),
+    const scheduled = renderEmailHtml(
+      reminderMessage({ title: '[Upcoming] GitHub Copilot', metadata: { ...SUBSCRIPTION, ruleKey: 'offset_2' } }),
     );
+    expect(scheduled).toContain(`>2 天后到期 · 2026-12-17${pad}</div>`);
+    expect(scheduled).not.toContain('GitHub Copilot：GitHub Copilot');
+    const localized = reminderMessage({
+      title: '服务续费提示', metadata: { ...SUBSCRIPTION, ruleKey: 'offset_2' },
+    });
+    expect(renderEmailHtml(localized)).toContain(`>2 天后到期 · 2026-12-17${pad}</div>`);
+    expect(renderEmailText(localized).split('\n')[0]).toBe('订阅到期提醒');
+    const withoutPrefix = renderEmailHtml(reminderMessage({ title: '提醒' }));
     expect(withoutPrefix).toContain(
-      `>[Upcoming] GitHub Copilot：GitHub Copilot — 2 天后到期${pad}</div>`,
+      `>提醒：GitHub Copilot — 2 天后到期${pad}</div>`,
     );
 
     const generic = renderEmailHtml({
@@ -385,6 +402,8 @@ describe('Resend HTML email template', () => {
     expect(html).toContain('Asia/Shanghai (UTC+8)');
 
     const text = renderEmailText(message);
+    expect(html).toContain('>订阅提醒预览</p>');
+    expect(text.split('\n')[0]).toBe('订阅提醒预览');
     expect(text).toContain('订阅管理 - 测试通知（示例数据）');
     expect(text).toContain('示例 · Netflix — 已过期 2 天');
     expect(text).toContain('到期日期：2026-12-13');

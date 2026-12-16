@@ -112,7 +112,10 @@ export function LogsPage({ subscriptions }: LogsPageProps) {
           <Skeleton shape="block" height={36} />
         </div>
       ) : deliveries.length === 0 ? (
-        <p style={{ margin: '12px 0', fontSize: 13, color: 'var(--fabric-text-dim)' }}>
+        <p className="st-log-empty">
+          <svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round">
+            <path d="M3 13 7 5h10l4 8v6H3zM3 13h6l1 2h4l1-2h6" />
+          </svg>
           {t('logs.deliveries.empty')}
         </p>
       ) : (
@@ -182,7 +185,10 @@ export function LogsPage({ subscriptions }: LogsPageProps) {
           <Skeleton shape="block" height={36} />
         </div>
       ) : runs.length === 0 ? (
-        <p style={{ margin: '12px 0', fontSize: 13, color: 'var(--fabric-text-dim)' }}>
+        <p className="st-log-empty">
+          <svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round">
+            <circle cx="12" cy="13" r="8" /><path d="M9 2h6M12 5V2m0 11V8" />
+          </svg>
           {t('logs.runs.empty')}
         </p>
       ) : (
@@ -257,10 +263,6 @@ export function LogsPage({ subscriptions }: LogsPageProps) {
     <>
       <div className="st-page-head">
         <div className="st-page-head__main">
-          <div className="st-page-head__eyebrow">
-            <span className="st-page-head__dot" aria-hidden="true" />
-            {t('nav.logs')}
-          </div>
           <h1 className="st-page-head__title">{t('logs.title')}</h1>
           <p className="st-page-head__sub">{t('logs.subtitle')}</p>
         </div>

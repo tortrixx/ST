@@ -23,6 +23,7 @@ export type ChartSeries = {
   area?: boolean;
   /** Line width, px. Default 2. */
   width?: number;
+  dashed?: boolean;
 };
 
 type PlotProps = Omit<React.HTMLAttributes<HTMLDivElement>, "children" | "title" | "role" | "tabIndex">;
@@ -163,11 +164,11 @@ export function ChartDelta({ value, className, children, ...props }: React.Compo
 }
 
 /** A short colour key per series; the names stay in text colours. */
-export function ChartLegend({ items, className, ...props }: React.ComponentProps<"ul"> & { items: { name: string; color: string }[] }) {
+export function ChartLegend({ items, className, ...props }: React.ComponentProps<"ul"> & { items: Pick<ChartSeries, "name" | "color" | "dashed">[] }) {
   const t = useT();
   return (
     <ul className={cx("ch-legend", className)} aria-label={t("fabric.chart.legend")} {...props}>
-      {items.map(s => <li key={s.name}><i style={{ background: s.color }} />{s.name}</li>)}
+      {items.map(s => <li key={s.name}><i style={{ color: s.color, borderTopStyle: s.dashed ? "dashed" : "solid" }} />{s.name}</li>)}
     </ul>
   );
 }
